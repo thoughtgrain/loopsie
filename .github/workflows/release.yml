@@ -1,0 +1,72 @@
+name: Release
+
+# Publishes a build as a GitHub release: runs the tests and simulator sessions, builds the
+# image for the original Tracker with the build number in it, and attaches the .ptf.
+# Run it by hand with the build number. The notes come from docs/releases/build-<n>.md.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Build number, e.g. 40'
+        required: true
+      prerelease:
+        description: 'Mark it as a test build (pre-release)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the build number and its notes
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "The build number has to be digits, got '$BUILD'"; exit 1; }
+          test -f "docs/releases/build-$BUILD.md" || { echo "Write docs/releases/build-$BUILD.md first"; exit 1; }
+
+      - name: Tests (AddressSanitizer, UBSan)
+        run: make test
+
+      - name: Simulator sessions
+        run: tests/sim/run.sh
+
+      - name: Cache GNU Arm Embedded Toolchain 10.3-2021.10
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: agt/10.3
+          key: arm-none-eabi-10.3-2021.10-linux-x86_64
+
+      - name: Install GNU Arm Embedded Toolchain 10.3-2021.10
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget bzip2 make
+          wget -q https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+          mkdir -p agt/10.3
+          tar -xjf gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2 -C agt/10.3 --strip-components=1
+          rm gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+
+      - name: Build the image for the original Tracker
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          export PATH="$PWD/agt/10.3/bin:$PATH"
+          make -j"$(nproc)" device VERSION="b$BUILD" | tee build.log
+          grep -A4 'Memory region' build.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+          PRE: ${{ inputs.prerelease && '--prerelease' || '' }}
+        run: |
+          gh release create "build-$BUILD" build-device/PolyendTracker_Loopsie.ptf \
+            --target "$GITHUB_SHA" --title "Loopsie build $BUILD" \
+            --notes-file "docs/releases/build-$BUILD.md" $PRE
