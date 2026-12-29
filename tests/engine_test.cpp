@@ -2844,8 +2844,10 @@ void testRingEases()
             {
                 float* left = ring == &whole ? l : l2;
                 float* right = ring == &whole ? r : r2;
-                ring->feed(left, right);
+                // The engine's order: set() switches the bank on, and only then does feed()
+                // take the block in.
                 ring->set(1.0f, 0.5f, 0, 0, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3f);
+                ring->feed(left, right);
                 ring->process(left, right);
             }
             for (int i = 0; i < kBlock; i++)

@@ -119,7 +119,9 @@ class Ring
 
   private:
     int limit_ = kBands;
-    float in_[kBlock];
+    // Zeroed, so a feed() that comes before the set() that switches the bank on (feed does
+    // nothing while it's off) leaves silence here and not whatever the memory held.
+    float in_[kBlock] = {};
     float c1_[kBands] = {}, c2_[kBands] = {}, norm_[kBands] = {}, hz_[kBands] = {};
     float drive_[kBands] = {}, y1_[kBands] = {}, y2_[kBands] = {};
     // Waves and Noise: each resonator's loudness now, and where it's heading this block.
