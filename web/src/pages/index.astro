@@ -6,30 +6,57 @@ import "../styles/global.css";
 import Head from "../components/Head.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import { repoUrl, docsUrl, polyend, recoveryVideo } from "../config";
-import loops from "../assets/looper/45-three-loops.png";
+import type { ImageMetadata } from "astro";
+import shotLoops from "../assets/looper/45-three-loops.png";
+import shotDub from "../assets/looper/139-half-speed-dub.png";
+import shotSpot from "../assets/looper/135-spot.png";
+import shotFilter from "../assets/looper/71-filter.png";
+import shotSends from "../assets/looper/61-strip-sends.png";
+import shotSteps from "../assets/looper/160-chance.png";
+import shotScenes from "../assets/looper/104-morph.png";
+import shotPerform from "../assets/looper/121-perform-held.png";
+import shotBrowser from "../assets/looper/12-browser-preview.png";
+import shotImport from "../assets/looper/151-import-route.png";
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const page = (slug: string) => `${base}guide/${slug}`;
 const buildsUrl = `${repoUrl}/actions/workflows/build.yml`;
 
-// Card colours are the Tracker's Note / Instrument / FX1 / FX2 keys; each card also names its group.
+// Each feature is filed under one of the Tracker's four key colours (Note, Instrument, FX 1,
+// FX 2), and shown with the screen it happens on. The wide ones get a row to themselves.
 type Group = "note" | "instr" | "fx1" | "fx2";
 const groupLabel: Record<Group, string> = { note: "Tape", instr: "Sound", fx1: "Movement", fx2: "Getting audio in" };
-const features: { group: Group; title: string; body: string; doc?: string }[] = [
-  { group: "note", title: "Four loops, one bar clock", body: "Record, overdub, undo and redo on four loops that stay in step. Long loops stream from the SD card, so a loop can run for minutes.", doc: "first-song/record/" },
-  { group: "note", title: "Sound on sound", body: "Overdub at any tape speed, forwards or backwards. Layer at half speed, turn the speed back up, and the layer comes back an octave higher.", doc: "first-song/layers/" },
-  { group: "note", title: "Overdub from a spot", body: "Scroll through all the loops with the encoder, drop a flag, and record from there after a bar's count-in, or when the input is heard.", doc: "first-song/layers/" },
-  { group: "instr", title: "Two effects a loop", body: "Filter, drive, lo-fi, echo, grain, ring and more in two slots on every loop, each with a picture of what it's doing to the sound.", doc: "first-song/effects/" },
-  { group: "instr", title: "Echo, Space and Clouds", body: "Three sends shared by every loop. The third can be Mutable Instruments' Clouds, granular texture and all.", doc: "first-song/shared/" },
-  { group: "fx1", title: "Steps and patterns", body: "Eight steps of note, slice and effect locks on every loop, with eight patterns of them to switch between.", doc: "first-song/steps/" },
-  { group: "fx1", title: "Modulators and scenes", body: "Four modulators a loop on any knob. Scenes hold the whole state and morph from one to the next, on the clock or by hand with the dial; a song page chains them.", doc: "first-song/scenes/" },
-  { group: "fx1", title: "Perform", body: "The pads become twelve punch-in effects: stutter, reverse, pitch, filter, echo throws and more. Hold a pad to play it or latch it to leave it on, and a scene keeps what's latched.", doc: "first-song/perform/" },
-  { group: "fx2", title: "Line, radio, samples", body: "Record from the line input or the FM radio, or load WAVs from the card with a browser that auditions them in time.", doc: "first-song/load/" },
-  { group: "fx2", title: "Import a tracker project", body: "Pick a pattern and a sample track for each loop, and Loopsie renders a project made on the Tracker into loops.", doc: "import/" },
+type Feature = { group: Group; title: string; body: string; doc: string; shot: ImageMetadata; alt: string; wide?: boolean };
+const features: Feature[] = [
+  { group: "note", wide: true, title: "Four loops, one bar clock", body: "Record, overdub, undo and redo on four loops that stay in step. Long loops stream from the SD card, so a loop can run for minutes.", doc: "first-song/record/", shot: shotLoops, alt: "The Loops page: three loops playing, a drum break, a plucked line and chords, each drawn as its waveform with a playhead, and a fourth lane empty." },
+  { group: "note", title: "Sound on sound", body: "Overdub at any tape speed, forwards or backwards. Layer at half speed, turn the speed back up, and the layer comes back an octave higher.", doc: "first-song/layers/", shot: shotDub, alt: "The Tape page with the speed at x0.50 and loop 1 marked Dub in red." },
+  { group: "note", title: "Overdub from a spot", body: "Scroll through all the loops with the encoder, drop a flag, and record from there after a bar's count-in, or when the input is heard.", doc: "first-song/layers/", shot: shotSpot, alt: "The Edit page: a drum loop's waveform with a red flag a quarter of the way in, and the hint Rec: overdub from the spot." },
+  { group: "instr", wide: true, title: "Two effects a loop", body: "Filter, drive, lo-fi, echo, grain, ring and more in two slots on every loop, each with a picture of what it's doing to the sound. Four modulators a loop can move any knob.", doc: "first-song/effects/", shot: shotFilter, alt: "The FX 1 page: a low-pass filter's response curve above its cutoff and resonance bars, each with an amber mark showing a modulator moving it." },
+  { group: "instr", title: "Echo, Space and Clouds", body: "Three sends shared by every loop. The third can be Mutable Instruments' Clouds, granular texture and all.", doc: "first-song/shared/", shot: shotSends, alt: "The Mix page: level, pan, and Echo, Space and Mod send bars for a loop, beside the four loops' level meters." },
+  { group: "fx1", title: "Steps, chance and patterns", body: "Eight steps of note, slice and effect locks on every loop, each firing every time or only some of the time, with eight patterns to switch between or run through.", doc: "first-song/steps/", shot: shotSteps, alt: "The Note page: eight steps for each of the four loops, with step 3 of loop 1 holding a note lock that fires 50% of the time." },
+  { group: "fx1", wide: true, title: "Scenes that morph", body: "A scene holds the whole state: every knob, every pattern, what's muted. Go from one to the next on the clock or by hand with the dial, and chain them on the song page.", doc: "first-song/scenes/", shot: shotScenes, alt: "The Scenes page: eight slots with two stored, what each loop has switched on in each, and the hint Morph: a scene glides in over 2 bars." },
+  { group: "fx1", wide: true, title: "Perform", body: "The pads become twelve punch-in effects: stutter, reverse, pitch, filter, echo throws and more. Hold a pad to play it or latch it to leave it on, and a scene keeps what's latched.", doc: "first-song/perform/", shot: shotPerform, alt: "The Perform page: twelve columns of four pads, one for each punch-in effect, with the half-bar Repeat pad held and lit amber." },
+  { group: "fx2", title: "Line, radio, samples", body: "Record from the line input or the FM radio, or load WAVs from the card with a browser that auditions them in time.", doc: "first-song/load/", shot: shotBrowser, alt: "The sample browser: Break 120.wav selected and playing, with its length, format and which loop it will load into." },
+  { group: "fx2", title: "Import a tracker project", body: "Pick a pattern and a sample track for each loop, and Loopsie renders a project made on the Tracker into loops.", doc: "import/", shot: shotImport, alt: "The Import page: a tracker project's pattern and track chosen for each of the four loops." },
 ];
-// The four key colours, used for the decorative light streaks.
-const streak = "linear-gradient(90deg, #dcaaf0, #eef0a0 45%, #8ff0d6 75%, #a2e8f2)";
-const streakV = "linear-gradient(180deg, #8ff0d6, #eef0a0 45%, #dcaaf0)";
+
+// Every other wide one has its picture on the right.
+const flipped = new Set(features.filter((f) => f.wide).filter((_, i) => i % 2 === 1));
+
+// The hero is Loopsie's own picture of itself: four lanes, each loop as 64 rounded bars, the
+// way the Loops page draws them. The shapes are made here, from a seeded generator, so the
+// build is the same every time. Lane 4 is empty on purpose.
+function lane(seed: number, shape: (i: number, r: number) => number): number[] {
+  let x = seed;
+  const next = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296);
+  return Array.from({ length: 64 }, (_, i) => Math.max(0.04, Math.min(1, shape(i, next()))));
+}
+const lanes = [
+  { n: 1, name: "Break", len: "2 bars", bars: lane(7, (i, r) => (i % 8 === 0 ? 1 : Math.exp(-(i % 8) / 2.2) * (0.55 + r * 0.45)) * (i % 16 < 8 ? 1 : 0.8)) },
+  { n: 2, name: "Pluck", len: "1 bar", bars: lane(21, (i, r) => Math.exp(-(i % 4) / 3.5) * (0.35 + r * 0.25) + (i % 16 === 12 ? 0.3 : 0)) },
+  { n: 3, name: "Chords", len: "2 bars", bars: lane(33, (i, r) => 0.22 + 0.3 * Math.sin((i / 64) * Math.PI * 2 - 1) ** 2 + r * 0.14) },
+  { n: 4, name: "Empty", len: "yours", bars: [] as number[] },
+];
 ---
 
 <!doctype html>
@@ -45,27 +72,36 @@ const streakV = "linear-gradient(180deg, #8ff0d6, #eef0a0 45%, #dcaaf0)";
     <div class="wrap">
       <SiteHeader current="home" />
       <main id="main">
-        <section class="hero" aria-labelledby="hero-title">
-          <div class="hero-copy">
-            <span class="badge-line">Looper firmware for the original Tracker</span>
-            <h1 id="hero-title">Loopsie.<br />Four loops.</h1>
-            <p class="hero-sub">The Polyend Tracker as a tape looper, with effects, steps and scenes</p>
+        <section class="deck" aria-labelledby="hero-title">
+          <div class="deck-copy">
+            <p class="kicker">Firmware for the original Polyend Tracker</p>
+            <h1 id="hero-title">
+              <span class="name">loopsie</span>
+              <span class="say">Four loops of tape where the tracker was.</span>
+            </h1>
             <div class="pill-row">
               <a class="pill solid" href={page("first-song/")}>Make your first song</a>
               <a class="pill" href={repoUrl} rel="noopener">Source on GitHub</a>
             </div>
           </div>
-          <div class="hero-art">
-            <span class="glow" aria-hidden="true" style={`left:-25%;right:-30%;top:64%;height:22px;background:${streak}`}></span>
-            <span class="glow sharp" aria-hidden="true" style={`left:-15%;right:-30%;top:calc(64% + 6px);height:10px;background:${streak};opacity:.9`}></span>
-            <span class="glow" aria-hidden="true" style={`left:60%;width:20px;top:-80%;bottom:-80%;background:${streakV};opacity:.45`}></span>
-            <img
-              src={loops.src}
-              width={loops.width}
-              height={loops.height}
-              alt="Loopsie's Loops page on the Tracker's screen: three loops playing, a drum break, a plucked line and chords, each drawn as its waveform."
-              style="position:relative;display:block;width:100%;height:auto;border:1px solid #2a2a2a;border-radius:6px"
-            />
+          <div class="tape" id="tape">
+            <div class="lanes" aria-hidden="true">
+              {lanes.map((l) => (
+                <div class={`lane${l.bars.length ? "" : " empty"}`}>
+                  <span class="lane-n">{l.n}</span>
+                  <span class="lane-name">{l.name}<span class="lane-len">{l.len}</span></span>
+                  <svg viewBox="0 0 640 56" preserveAspectRatio="none" focusable="false">
+                    {l.bars.length
+                      ? l.bars.map((h, i) => <rect x={i * 10 + 2} y={28 - h * 26} width="6" height={h * 52} rx="3" />)
+                      : <line x1="2" y1="28" x2="638" y2="28" />}
+                  </svg>
+                </div>
+              ))}
+              <span class="playhead"></span>
+            </div>
+            <button class="transport" type="button" aria-pressed="false" data-tape-toggle>
+              <span data-tape-label>Stop the tape</span>
+            </button>
           </div>
         </section>
 
@@ -76,16 +112,16 @@ const streakV = "linear-gradient(180deg, #8ff0d6, #eef0a0 45%, #dcaaf0)";
 
         <section id="features" class="block" aria-labelledby="features-title">
           <h2 id="features-title">What it does</h2>
-          <p>Each card goes to the page that shows it being used. <a href={page("buttons/")}>Every button</a> is the one-table reference.</p>
-          <div class="cards">
-            {features.map((f) => (
-              <article class={`card ${f.group}`}>
-                <span class="tag">{groupLabel[f.group]}</span>
-                <h3>{f.title}</h3>
-                <p>{f.body}</p>
-                <div class="foot">
-                  <span class="on">Original Tracker</span>
-                  {f.doc && <a class="pill" href={page(f.doc)}>Guide<span class="sr-only"> for {f.title}</span></a>}
+          <p>Every picture is the Tracker's own screen. Each one goes to the page that shows it being used, and <a href={page("buttons/")}>Every button</a> is the one-table reference.</p>
+          <div class="shots">
+            {features.map((f, i) => (
+              <article class={`shot ${f.group}${f.wide ? " wide" : ""}${flipped.has(f) ? " flip" : ""}`}>
+                <img src={f.shot.src} width={f.shot.width} height={f.shot.height} alt={f.alt} loading={i === 0 ? "eager" : "lazy"} decoding="async" />
+                <div class="shot-copy">
+                  <span class="tag">{groupLabel[f.group]}</span>
+                  <h3>{f.title}</h3>
+                  <p>{f.body}</p>
+                  <a class="pill" href={page(f.doc)}>Guide<span class="sr-only"> for {f.title}</span></a>
                 </div>
               </article>
             ))}
@@ -147,5 +183,22 @@ const streakV = "linear-gradient(180deg, #8ff0d6, #eef0a0 45%, #dcaaf0)";
         </p>
       </footer>
     </div>
+    <script is:inline>
+      // The hero's playhead runs on its own, so it needs a way to stop it. It starts stopped
+      // for anyone who has asked their system for less motion.
+      (() => {
+        const tape = document.getElementById("tape");
+        const key = tape && tape.querySelector("[data-tape-toggle]");
+        if (!key) return;
+        const label = key.querySelector("[data-tape-label]");
+        const set = (stopped) => {
+          tape.classList.toggle("stopped", stopped);
+          key.setAttribute("aria-pressed", String(stopped));
+          label.textContent = stopped ? "Play the tape" : "Stop the tape";
+        };
+        set(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        key.addEventListener("click", () => set(!tape.classList.contains("stopped")));
+      })();
+    </script>
   </body>
 </html>
