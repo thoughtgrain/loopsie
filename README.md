@@ -2,6 +2,8 @@
 
 A four-track looper firmware for the original Polyend Tracker. It replaces the tracker firmware while it's flashed (the bootloader is untouched, so you can always go back), and it's written from scratch on this repo's `platforms/mk66` hardware layer. [Retrack](https://github.com/math0ne/retrack-tracker) was the inspiration for what a looper on this panel could be; none of its code is here. [`PLAN.md`](PLAN.md) has the reasoning.
 
+**Get it:** the newest `PolyendTracker_Loopsie.ptf` is on the [releases page](https://github.com/thoughtgrain/loopsie/releases). The guides, starting with a first song, are at [thoughtgrain.github.io/loopsie](https://thoughtgrain.github.io/loopsie/).
+
 ## Where it stands
 
 It runs. In the host simulator I can record four loops, overdub, undo, run each one through its own effect chain, write notes and effects onto spots in a loop, switch scenes on the bar line, save a project, load it back, and record a loop longer than the Tracker's memory. The firmware image for the original Tracker builds and fits with lots of room.

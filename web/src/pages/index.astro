@@ -5,7 +5,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "../styles/global.css";
 import Head from "../components/Head.astro";
 import SiteHeader from "../components/SiteHeader.astro";
-import { repoUrl, docsUrl, polyend, recoveryVideo } from "../config";
+import { repoUrl, releasesUrl, docsUrl, polyend, recoveryVideo } from "../config";
 import type { ImageMetadata } from "astro";
 import shotLoops from "../assets/looper/45-three-loops.png";
 import shotDub from "../assets/looper/139-half-speed-dub.png";
@@ -80,7 +80,8 @@ const lanes = [
               <span class="say">Four loops of tape where the tracker was.</span>
             </h1>
             <div class="pill-row">
-              <a class="pill solid" href={page("first-song/")}>Make your first song</a>
+              <a class="pill solid" href={releasesUrl} rel="noopener">Download</a>
+              <a class="pill" href={page("first-song/")}>Make your first song</a>
               <a class="pill" href={repoUrl} rel="noopener">Source on GitHub</a>
             </div>
           </div>
@@ -132,12 +133,15 @@ const lanes = [
           <h2 id="install-title">Install</h2>
           <p>Loopsie is for the <strong>original Tracker only</strong>. There's no build for the Tracker+ or the Mini.</p>
           <ol class="steps">
-            <li><p>Get <code>PolyendTracker_Loopsie.ptf</code> from the newest <strong>Loopsie</strong> build (the <code>loopsie-original-tracker</code> artifact). Don't give it a longer name: the bootloader can't find one of 32 characters or more.</p></li>
+            <li><p>Download <code>PolyendTracker_Loopsie.ptf</code> from the newest release. Don't give it a longer name: the bootloader can't find one of 32 characters or more.</p></li>
             <li><p>Copy it into <code>/Firmware/</code> on the SD card.</p></li>
             <li><p>On the Tracker, open <strong>Config › Firmware › Firmware update</strong>, pick the file and confirm.</p></li>
             <li><p>To go back, press <strong>Config</strong> in Loopsie, pick the tracker firmware from the list and press <strong>Flash</strong> twice.</p></li>
           </ol>
-          <p style="margin-top:1.5rem"><a class="pill solid" href={buildsUrl} rel="noopener">Open the Loopsie builds</a></p>
+          <div class="pill-row" style="margin-top:1.5rem">
+            <a class="pill solid" href={releasesUrl} rel="noopener">Download the newest release</a>
+            <a class="pill" href={buildsUrl} rel="noopener">Builds of every change</a>
+          </div>
           <div class="recovery">
             <h3>Where it stands</h3>
             <p>
