@@ -755,4 +755,5 @@ It starts in `/Samples` if the card has one, which is where the tracker firmware
   tools/cost/      the audio-load estimate (the engine's ARM code in a Cortex-M4 emulator)
   third_party/     Mutable Instruments' Clouds and the parts of stmlib it needs
   tracker-ce/      the Polyend Tracker CE files Loopsie builds against, as they are there
+  web/             the site: the landing page and the guides (Astro and Starlight). web/README.md
 ```

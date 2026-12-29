@@ -9,68 +9,41 @@ import starlight from "@astrojs/starlight";
 // On GitHub Pages the workflow passes the site's URL and base path (a project site lives under
 // /<repo>/). Locally both default so `npm run dev` just works.
 const base = process.env.BASE_PATH || "/";
-// The source links go to Loopsie's own repo, not the one the site is built in (src/config.ts).
 const repo = process.env.RELEASE_REPO || "thoughtgrain/loopsie";
 const repoUrl = `https://github.com/${repo}`;
 
-// The site is Loopsie's: the looper firmware's own guides (src/content/docs/loopsie). The
+// The site is Loopsie's: the looper firmware's own guides (src/content/docs/guide). The
 // first-song pages are in the order of the keys on the panel.
 const looperSidebar = {
   label: "Loopsie",
   items: [
-    { label: "What Loopsie is", slug: "loopsie" },
+    { label: "What Loopsie is", slug: "guide" },
     {
       label: "Your first song",
       items: [
-        "loopsie/first-song",
-        "loopsie/first-song/load",
-        "loopsie/first-song/play",
-        "loopsie/first-song/record",
-        "loopsie/first-song/steps",
-        "loopsie/first-song/strip",
-        "loopsie/first-song/effects",
-        "loopsie/first-song/modulators",
-        "loopsie/first-song/shared",
-        "loopsie/first-song/scenes",
-        "loopsie/first-song/song",
-        "loopsie/first-song/perform",
-        "loopsie/first-song/layers",
-        "loopsie/first-song/save",
+        "guide/first-song",
+        "guide/first-song/load",
+        "guide/first-song/play",
+        "guide/first-song/record",
+        "guide/first-song/steps",
+        "guide/first-song/strip",
+        "guide/first-song/effects",
+        "guide/first-song/modulators",
+        "guide/first-song/shared",
+        "guide/first-song/scenes",
+        "guide/first-song/song",
+        "guide/first-song/perform",
+        "guide/first-song/layers",
+        "guide/first-song/save",
       ],
     },
-    { label: "Import a tracker project", slug: "loopsie/import" },
-    { label: "Every button", slug: "loopsie/buttons" },
+    { label: "Import a tracker project", slug: "guide/import" },
+    { label: "Every button", slug: "guide/buttons" },
   ],
 };
 
-// The guides lived under /looper/ before the firmware was named. The old addresses still work:
-// each one sends the browser on to its page under /loopsie/. Astro doesn't put the base path
-// on a redirect's target, so it's added here.
-const oldAddresses = Object.fromEntries(
-  [
-    "loopsie",
-    "loopsie/buttons",
-    "loopsie/first-song",
-    "loopsie/first-song/effects",
-    "loopsie/first-song/layers",
-    "loopsie/first-song/load",
-    "loopsie/first-song/modulators",
-    "loopsie/first-song/perform",
-    "loopsie/first-song/play",
-    "loopsie/first-song/record",
-    "loopsie/first-song/save",
-    "loopsie/first-song/scenes",
-    "loopsie/first-song/shared",
-    "loopsie/first-song/song",
-    "loopsie/first-song/steps",
-    "loopsie/first-song/strip",
-    "loopsie/import",
-  ].map((to) => [`/${to.replace("loopsie", "looper")}`, `${base.replace(/\/$/, "")}/${to}/`]),
-);
-
 export default defineConfig({
   site: process.env.SITE_URL || "https://thoughtgrain.github.io",
-  redirects: oldAddresses,
   base,
   trailingSlash: "ignore",
   markdown: {

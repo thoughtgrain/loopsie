@@ -1,8 +1,7 @@
 // Everything a maintainer might want to change in one place.
 
-// Which GitHub repository the page's links go to: the source, the builds, the licence. That's
-// Loopsie's own repo, which is not the one this site is built in, so GITHUB_REPOSITORY is no
-// use here. RELEASE_REPO overrides it.
+// Which GitHub repository the page's links go to: the source, the builds, the licence.
+// RELEASE_REPO overrides it.
 export const releaseRepo: string = process.env.RELEASE_REPO || "thoughtgrain/loopsie";
 
 export const repoUrl = `https://github.com/${releaseRepo}`;

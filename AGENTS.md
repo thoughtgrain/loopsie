@@ -14,6 +14,7 @@ This is Loopsie: a four-loop looper firmware for the **original Polyend Tracker*
 | `host/` | The simulator build | Never part of the firmware |
 | `tests/` | Host tests and simulator scripts | |
 | `third_party/mutable/` | Clouds and stmlib, as they came | Don't reformat. Changes are listed in its README |
+| `web/` | The site and the guides | Has its own `web/AGENTS.md`. A change to what a key does needs its guide changed too |
 | `tracker-ce/` | Polyend's Tracker CE code Loopsie builds on | **Don't edit.** See `tracker-ce/README.md` |
 
 ## 2. The audio interrupt (these cause audible bugs)
