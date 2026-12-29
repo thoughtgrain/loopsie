@@ -1995,7 +1995,7 @@ void ChainPage::drawGrains(Ui& ui, int top, int height)
         const int y = top + height - 9 - (int)(mark & 255u) * (height - 18) / 255;
         g.rect(x, y - tall / 2, 3, tall);
     }
-    char text[24];
+    char text[40]; // room for two full ints: the compiler can't know the counts are small
     snprintf(text, sizeof(text), "%d of %d grains", mine, (int)ui.params[ui.track][kGrainCount]);
     g.colour(colour::kLabel);
     g.text(kFontRegular12, kLeft + kWidth - 8, top + 4, text, kRight);
