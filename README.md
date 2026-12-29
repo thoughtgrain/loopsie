@@ -65,16 +65,18 @@ The RAM columns are 0 in the simulator, which has no heap and stack to measure. 
 
 ## Build it
 
+Everything it takes is in this repo. Loopsie started as a folder in my Tracker CE fork and builds on Polyend's own code for the board: the MK66 drivers and linker set-up, the simulator's stand-in hardware, the fonts, the Perform engine's Mod module and the WAV decoder. Those files are in `tracker-ce/`, copied as they are with their paths kept, so a fix upstream is a copy away. `tracker-ce/README.md` lists what's there and which commit it came from. In this file, `platforms/…` and `core/…` mean the folders under `tracker-ce/`.
+
 ```sh
-make -C looper test      # engine and pager tests
-make -C looper sim       # looper/host/build/looper-sim (headless)
-looper/tests/sim/run.sh  # the scripted sessions, with screenshots in looper/build-test/sim
-make -C looper device TOOLCHAIN=/path/to/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
+make test          # engine, pager, sample and import tests
+make sim           # host/build/looper-sim (headless)
+tests/sim/run.sh   # the scripted sessions, with screenshots in build-test/sim
+make device TOOLCHAIN=/path/to/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
 ```
 
-The device build writes `looper/build-device/PolyendTracker_Loopsie.ptf`. Don't rename it to something longer. Two rules decide the name, and I broke both before getting here: the tracker firmware's Config page only lists `.ptf` files that start with `PolyendTracker`, and the update bootloader reads the chosen name into a 32-byte buffer, so a name of 32 characters or more can't be found. The first try at fixing the menu rule was 33 characters, and the Tracker flashed the stock 1.6.0 from the card instead. This name is 24 characters, the same length as the stock `PolyendTracker_1.6.0.ptf`. CI builds it on every push to Loopsie (the `Looper` workflow, artifact `tracker-looper-original`).
+The device build writes `build-device/PolyendTracker_Loopsie.ptf`. Don't rename it to something longer. Two rules decide the name, and I broke both before getting here: the tracker firmware's Config page only lists `.ptf` files that start with `PolyendTracker`, and the update bootloader reads the chosen name into a 32-byte buffer, so a name of 32 characters or more can't be found. The first try at fixing the menu rule was 33 characters, and the Tracker flashed the stock 1.6.0 from the card instead. This name is 24 characters, the same length as the stock `PolyendTracker_1.6.0.ptf`. CI builds it on every push to Loopsie (the `Looper` workflow, artifact `tracker-looper-original`).
 
-To try it in a window with your keyboard as the panel: `make -C looper/host WINDOW=1` (needs SDL2), then `looper/host/build-window/looper-sim --card card.img`. `platforms/host/README.md` has the key map and how to make a card image.
+To try it in a window with your keyboard as the panel: `make -C host WINDOW=1` (needs SDL2), then `host/build-window/looper-sim --card card.img`. `tracker-ce/platforms/host/README.md` has the key map and how to make a card image.
 
 To flash: put the `.ptf` in `/Firmware` on the SD card and flash it from the tracker firmware's Config page, like any firmware. To go back: Config key → System page → pick a `.ptf` → Flash, twice.
 
@@ -744,11 +746,13 @@ It starts in `/Samples` if the card has one, which is where the tracker firmware
 ## Layout
 
 ```
-looper/
   source/engine/   Engine (tracks, clock, record/overdub/undo), Fx, Pager, Params. No hardware, no heap.
   source/ui/       Gfx (display lists), pages (StepPages: Note, FX and Scenes; BrowserPage: samples), App (the panel),
                    Project, CardReels, SampleFile (a WAV as loop audio)
   source/app/      LooperMain: the Tracker interface platforms/mk66 links against
   host/            the simulator build (platforms/host with Loopsie in place of core/)
-  tests/           engine_test, pager_test, sample_test, sim/ scripts
+  tests/           engine_test, pager_test, sample_test, import_test, sim/ scripts
+  tools/cost/      the audio-load estimate (the engine's ARM code in a Cortex-M4 emulator)
+  third_party/     Mutable Instruments' Clouds and the parts of stmlib it needs
+  tracker-ce/      the Polyend Tracker CE files Loopsie builds against, as they are there
 ```

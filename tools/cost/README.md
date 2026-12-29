@@ -40,7 +40,7 @@ The load log (the System page's Log key) writes `load_us` and `peak_us` once a s
 ## From a session to an estimate: `--log`
 
 ```
-python3 looper/tools/cost/cost.py looper/build-cost/cost.elf --log log001.csv
+python3 tools/cost/cost.py build-cost/cost.elf --log log001.csv
 ```
 
 Give it a load log and it rebuilds every set-up the log passed through (which loops were playing, live or overdubbing, which devices were on, which sends were open), runs each in the emulator, and prints the estimate next to what the log measured.

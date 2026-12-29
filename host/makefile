@@ -1,4 +1,4 @@
-# The looper in the host simulator: the looper's own code, with platforms/host standing in for
+# The looper in the host simulator: the looper's own code, with tracker-ce/platforms/host standing in for
 # the Tracker's hardware. Same runner, script commands and screenshots as tracker-sim.
 #
 #   make             builds build/looper-sim (headless: no SDL2 needed)
@@ -8,7 +8,7 @@
 # Nothing here is part of a firmware build.
 
 WINDOW ?= 0
-ROOT   := ../..
+ROOT   := ../tracker-ce
 CORE   := $(ROOT)/core
 H      := $(ROOT)/platforms/host
 IMX    := $(ROOT)/platforms/imx

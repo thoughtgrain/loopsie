@@ -8,9 +8,9 @@
 #   make device    the firmware image for the original Tracker: build-device/PolyendTracker_Loopsie.ptf
 #                  needs the GNU Arm toolchain 10.3-2021.10: TOOLCHAIN=/path/to/bin/arm-none-eabi-
 #
-# The device image is platforms/mk66, unchanged, linked against the looper where it normally
-# links the tracker firmware: the looper builds its own libTracker.a and hands the platform
-# makefile a TRACKER_DIR that holds it.
+# The device image is tracker-ce/platforms/mk66, unchanged, linked against the looper where it
+# normally links the tracker firmware: the looper builds its own libTracker.a and hands the
+# platform makefile a TRACKER_DIR that holds it.
 
 VERSION   ?= 0.1-dev
 # The image is PolyendTracker_<IMAGE_TAG>.ptf. The prefix has to stay: the tracker firmware's
@@ -20,7 +20,9 @@ VERSION   ?= 0.1-dev
 # 26 characters. (It was Loop1, 24 characters, the same as the stock PolyendTracker_1.6.0.ptf.)
 IMAGE_TAG ?= Loopsie
 TOOLCHAIN ?= arm-none-eabi-
-ROOT      := ..
+# The Tracker CE files Loopsie builds against: the MK66 platform, the simulator's stand-in
+# hardware and a few files of core/. tracker-ce/README.md says where they came from.
+ROOT      := tracker-ce
 CORE      := $(ROOT)/core
 DEV       := build-device
 LIB_DIR   := $(DEV)/tracker/build-MK66-ORIGINAL
@@ -87,7 +89,7 @@ $(LIB_DIR)/libTracker.a: $(LOOPER_OBJS) $(CORE_OBJS)
 
 device: $(LIB_DIR)/libTracker.a
 	$(MAKE) -C $(ROOT)/platforms/mk66 PRODUCT=ORIGINAL TOOLCHAIN=$(TOOLCHAIN) \
-	  TRACKER_DIR=../../looper/$(DEV)/tracker BUILD_DIR=../../looper/$(DEV)/platform \
+	  TRACKER_DIR=../../../$(DEV)/tracker BUILD_DIR=../../../$(DEV)/platform \
 	  TARGET=PolyendTracker TARGET_POSTFIX=$(IMAGE_TAG) BUILD_ID_STR=$(VERSION)
 	cp $(DEV)/platform/PolyendTracker_$(IMAGE_TAG).ptf $(DEV)/
 	@ls -l $(DEV)/PolyendTracker_$(IMAGE_TAG).ptf

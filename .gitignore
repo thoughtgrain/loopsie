@@ -1,2 +1,16 @@
+# Build outputs
 build-*/
 host/build*/
+*.ptf
+
+# Local toolchain
+agt/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store

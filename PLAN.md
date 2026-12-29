@@ -1,5 +1,7 @@
 # A 4-track looper for the original Polyend Tracker: plan
 
+> **Where this lives now.** Loopsie has moved out of my Tracker CE fork into its own repo. The plan below was written in that fork, so `looper/` is this repo's root, and `platforms/…` and `core/…` are under `tracker-ce/`.
+>
 > **Status.** This was the plan before any code. A first working copy now exists: the engine, the per-track effect chain, the pages, projects, loops longer than memory, a simulator build and the image for the original Tracker. [`README.md`](README.md) says what's built, how it was checked and what still hasn't been (nothing has run on hardware). A lot came after this plan and isn't in sections 1 to 12: step locks, scenes, play directions, live tracks, the Perform page and the shared Mod effect. Section 13 lists where each phase and each scope item stands now. Where the two disagree, the README is the current one; the control map in section 5 in particular was a proposal, and what's implemented is in the README.
 
 ## 1. What I'm after

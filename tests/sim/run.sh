@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The looper's simulator tests: build it, run the scripted sessions, check what came out.
 #
-#   looper/tests/sim/run.sh [output-dir]
+#   tests/sim/run.sh [output-dir]
 #
 # tour.txt  walks every page on a build with the Tracker's real memory size, and runs the
 #           load log, which has to come out of the card well formed.
