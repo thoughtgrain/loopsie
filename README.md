@@ -817,7 +817,7 @@ A project is a folder on the card, `/Loopsie/01` … `/Loopsie/32`: one stereo 1
 
 ## Generate: S.Load twice
 
-A looper with nothing in it is the hardest moment to start from, so there's a way to be handed something. S.Load twice opens **Generate**: a short loop of bleeps and blips, made up by the Tracker, playing round and round while I turn dials. It isn't in a loop yet. If I don't like it I ask for another; when I do, Keep writes it to the card and loads it. It's the Tracker's generate, Preview, Apply, in looper terms.
+A looper with nothing in it is the hardest moment to start from, so there's a way to be handed something. S.Load twice opens **Generate** (the browser has a line saying so): a short loop of bleeps and blips, made up by the Tracker, playing round and round while I turn dials. It isn't in a loop yet. If I don't like it I ask for another; when I do, Keep writes it to the card and loads it. It's the Tracker's generate, Preview, Apply, in looper terms.
 
 | Key | What it does |
 | :--- | :--- |

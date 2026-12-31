@@ -378,9 +378,14 @@ void BrowserPage::draw(Ui& ui)
     // -- the list: what the encoder turns, so it carries the frame ---------------------------
     g.colour(colour::kPanel);
     g.rect(0, kTop, kListWidth, 424 - kTop);
-    fitText(g, kFontRegular14, path_, kListWidth - 24, text, sizeof(text));
+    // Nothing else on the Tracker says the same key pressed again makes a loop up, so the
+    // page says it, on the path's line where it costs the list nothing.
+    static const char kHint[] = "S.Load again: Generate";
+    const int hint = g.textWidth(kFontRegular12, kHint);
+    fitText(g, kFontRegular14, path_, kListWidth - 36 - hint, text, sizeof(text));
     g.colour(colour::kLabel);
     g.text(kFontRegular14, 12, kTop + 6, text);
+    g.text(kFontRegular12, kListWidth - 12, kTop + 8, kHint, kRight);
     g.colour(colour::kDim);
     g.rect(8, kListTop - 4, kListWidth - 16, 1);
 
