@@ -2275,6 +2275,46 @@ void testSmallEffects()
     }
 }
 
+// A Hold switch can't be locked to a step, so the way to stutter in time is a modulator on it.
+// With Hold off and a square on it, the loop is held for part of every turn and plays for the
+// rest; with no link it's never held.
+void testHoldTakesAModulator()
+{
+    printf("a modulator on Stutter's Hold\n");
+    auto render = [](int depth)
+    {
+        Rig rig;
+        rig.hz = 330.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        rig.press(Engine::kRecord, 0);
+        rig.run(40);
+        rig.hz = 0.0;
+        rig.press(Engine::kSetParam, 0, kFx1Type, kFxStutter);
+        rig.press(Engine::kSetParam, 0, kFx2Type, kFxOff);
+        rig.press(Engine::kSetParam, 0, kStutterLength, 0);
+        rig.press(Engine::kSetParam, 0, kMotionShape, 4); // Square
+        rig.press(Engine::kSetParam, 0, kMotionSync, 2);  // half a bar
+        if (depth != 0)
+            rig.press(Engine::kSetMod, 0, kStutterHold, depth);
+        rig.run(100);
+        rig.keep = true;
+        rig.run(690);
+        return rig.out;
+    };
+    const std::vector<int16_t> plain = render(0), square = render(60);
+    CHECK(plain.size() == square.size() && !plain.empty());
+    const size_t block = 256; // a block of both sides
+    int differ = 0, blocks = 0;
+    for (size_t at = 0; at + block <= plain.size(); at += block, blocks++)
+    {
+        if (memcmp(&plain[at], &square[at], block * sizeof(int16_t)) != 0)
+            differ++;
+    }
+    printf("  held for %d of %d blocks\n", differ, blocks);
+    CHECK(differ > blocks / 5 && differ < blocks * 4 / 5);
+}
+
 void testSevenMore()
 {
     printf("freq shift, comb, vinyl, auto-pan, bit flip, octave, tape stop\n");
@@ -3872,6 +3912,7 @@ int main()
     testChanceChainsAndBounce();
     testDelayAndEffectLanes();
     testSmallEffects();
+    testHoldTakesAModulator();
     testSevenMore();
     testGrainPin();
     testColor();

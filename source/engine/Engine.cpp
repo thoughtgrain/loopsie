@@ -1222,6 +1222,11 @@ float Engine::value(int track, Param id) const
     return v;
 }
 
+// Where a Hold switch counts as on. A quarter, not a half: a modulator at full depth moves a
+// knob half its range, so at a half a square on a switch that's off would only just reach it,
+// and a sine never would. At a quarter, a depth of +50 or more holds at the top of each turn.
+static constexpr float kHeld = 0.25f;
+
 // The modulators' links on a loop, gathered into the short list the block walks. Run when a
 // link changes, which is a hand on a knob or a project loading: never per block.
 void Engine::linkMods(int index)
@@ -3246,7 +3251,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                                         : kSampleRate * 240.0f / (float)globals_[kTempo].load();
                     const int time = params_[index][kTapeStopTime].load(std::memory_order_relaxed);
                     t.tapeStop.set(bar * kBars[time > 4 ? 4 : time],
-                                   value(index, kTapeStopHold) >= 0.5f);
+                                   value(index, kTapeStopHold) >= kHeld);
                     t.tapeStop.process(l, r);
                     continue;
                 }
@@ -3286,7 +3291,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                     const int length =
                       params_[index][kStutterLength].load(std::memory_order_relaxed);
                     t.stutter.set(bar * kBars[length > 4 ? 4 : length],
-                                  value(index, kStutterHold) >= 0.5f);
+                                  value(index, kStutterHold) >= kHeld);
                     t.stutter.process(l, r);
                     continue;
                 }
