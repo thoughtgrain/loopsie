@@ -209,6 +209,12 @@ A slot holds one of eight effects:
 | **Chorus** | A swept delay line a side, with feedback | Mix, Rate, Depth, Model (Chorus, Ensemble, Flanger, Cross), Feedback (±), Time |
 | **Fold** | A wavefolder: what passes full scale turns back on itself | Fold, Bias, Tone, Mix |
 | **Delay** | The loop's own repeats, in time with the bar | Time (1/16 to 1 bar), Feedback, Tone, Mix |
+| **Band** | Keeps one band of the loop: the lows, the mids, the highs | Low, High |
+| **Gate** | Lets the loop through while it's loud; keyed from another loop, ducks it instead | Thresh, Depth, Release, Key (Itself, Loop 1 to 4) |
+| **Ring mod** | The loop multiplied by a sine | Freq (20 Hz to 5 kHz), Mix |
+| **Stutter** | While Hold is on, the slice just heard, over and over | Hold, Length (1/64 to 1/4 bar) |
+| **Phaser** | Four all-pass stages swept by a triangle | Rate, Depth, Feedback, Mix |
+| **Width** | How far apart the two sides are, and a mono bottom end | Width, Mono < |
 
 A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
@@ -272,9 +278,24 @@ I made it as cheap as a delay gets, because four of them have to fit beside ever
 - **One pole of Tone in the feedback**, so each repeat is darker than the last.
 - **Not modulatable on Time**, for the same reason. Feedback, Tone and Mix are.
 
-The line is 32,768 frames (0.74 s) of 16-bit, so 64 KB a loop, and it comes out of the loop memory, not the Tracker's 256 KB: all four cost about 1.5 s of recording time out of 190. A time longer than the line (1 bar below 81 bpm, say) is halved until it fits, which keeps it in time. Mix at 50 is the loop and its repeats alike; at 100 it's the repeats alone, which is what you want on a lane that follows another loop. A loop that's stopped runs on until its repeats have died away, and taking Delay out of the slot empties the line.
+The line is 32,768 frames (0.74 s) of 16-bit, so 64 KB a loop, and it comes out of the loop memory, not the Tracker's 256 KB: all four cost about 1.5 s of recording time out of 190. A time longer than the line (1 bar below 81 bpm, say) is halved until it fits, which keeps it in time. Mix starts at 0, like every effect here: nothing until you turn it up. At 50 it's the loop and its repeats alike; at 100 it's the repeats alone, which is what you want on a lane that follows another loop. A loop that's stopped runs on until its repeats have died away, and taking Delay out of the slot empties the line.
 
 Not run through `make cost` yet, so no load figure: by the arithmetic it's a read, a write and a one-pole a sample, less than Chorus.
+
+### Six small ones: Band, Gate, Ring mod, Stutter, Phaser, Width
+
+These came out of effect lanes. Once a lane can follow a loop, the useful question is "which part of it, and when", and these answer that for almost nothing: none of them holds audio except Stutter. Like every effect here, each starts out doing nothing.
+
+- **Band** keeps what's between **Low** and **High**, 12 dB an octave each side, both shown in Hz. Low at the bottom and High at the top take that side out of the path entirely. It's how a lane works on only the mids of the loop it follows: Band into Delay, and only the mids repeat. Filter can do one edge with resonance; Band does both edges plainly and leaves the slot's neighbour for something else.
+- **Gate** reads a level once a block and opens or closes on it. With **Key** on Itself it's a gate: the loop passes while it's over **Thresh**, and drops by **Depth** when it isn't, at **Release**'s pace. With Key on another loop it works the other way round, a duck: this loop drops while that one is loud and comes back when it stops. A kick on loop 1 and Key at Loop 1 on the pad loop is sidechain pumping. The key is taken after the other loop's effects and before its Level, so a loop turned right down can still be the key; a muted one can't.
+- **Ring mod** multiplies the loop by a sine at **Freq**. Low, it's a tremolo; in the hundreds of Hz, bells and robots. The sine is two parabolas, so there's no library call a sample.
+- **Stutter** writes down what goes through it, and while **Hold** is On plays the last **Length** of it again and again, each pass faded in and out over 32 frames so it doesn't click. Shortening Length while it's held repeats less of the same slice. Hold is a knob so that a step lock can set it: lock Hold to On on step 7 and the loop stutters there every time round. A held slice goes on after its loop is stopped. It keeps 0.74 s in stereo, 128 KB a loop out of the loop memory, so all four cost about 3 s of recording time.
+- **Phaser** is four all-pass stages a side, the two sides a quarter turn apart, swept between 200 Hz and 4.2 kHz. **Depth** at 0 holds the notches still, which with Feedback up is a fixed vowel.
+- **Width** turns the difference between the two sides up or down: 0 is mono, 50 is as it was, 100 is twice as wide. **Mono <** takes that difference out below a frequency, up to 500 Hz, so the bottom sits in the middle. A mono recording has no difference, so Width does nothing to one; it's for stereo samples, and after Chorus or Phaser. At 50 with Mono < off it passes the loop through untouched, to the bit.
+
+None of the six has been through `make cost` yet. By the arithmetic Band, Gate, Ring mod and Width are a handful of multiplies a sample; Phaser is the heaviest, about nine multiplies a side.
+
+The effect list is now 15 long and scrolls: a mark at its top or bottom edge says there's more.
 
 ### Presets
 

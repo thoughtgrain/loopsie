@@ -425,6 +425,12 @@ class Engine
         Smear smear;
         Fold fold;
         Delay delay;
+        Band band;
+        Gate gate;
+        RingMod ringMod;
+        Stutter stutter;
+        Phaser phaser;
+        Width width;
         Color lofi; // the same device again, for the Lo-fi effect's half of its knobs
         float tremL = 1.0f, tremR = 1.0f;
         float tremPhase = 0.0f;
@@ -519,6 +525,9 @@ class Engine
     Space space_;
     Clouds clouds_;
     bool cloudsWas_ = false; // Clouds was the shared effect last block
+    // How loud each loop is this block, after its effects and before its Level: what another
+    // loop's Gate is keyed from.
+    float keyLevel_[kTracks] = {};
     Echo echo_; // one for all the loops, on a send, running on into the reverb
     float spaceFast_[Space::kFastFloats];
 

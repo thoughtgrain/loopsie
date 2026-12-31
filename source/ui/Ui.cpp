@@ -201,6 +201,39 @@ void formatParam(Param id, int value, char* out, int size)
             snprintf(out, size, "%s", kShapes[value & 3]);
             break;
         }
+        case kBandLow:
+        case kBandHigh:
+        case kRingModFreq:
+        {
+            // What the engine makes of the knob, in Hz.
+            const bool ring = modBase(id) == kRingModFreq;
+            const int hz =
+              (int)((ring ? 20.0f : 20.0f) * powf(ring ? 250.0f : 1000.0f, (float)value * 0.01f));
+            if (hz >= 1000)
+                snprintf(out, size, "%d.%dk", hz / 1000, hz % 1000 / 100);
+            else
+                snprintf(out, size, "%d Hz", hz);
+            break;
+        }
+        case kGateKey:
+        {
+            static const char* const kKeys[] = { "Itself", "Loop 1", "Loop 2", "Loop 3", "Loop 4" };
+            snprintf(out, size, "%s", kKeys[value % 5]);
+            break;
+        }
+        case kStutterHold: snprintf(out, size, "%s", value != 0 ? "On" : "Off"); break;
+        case kStutterLength:
+        {
+            static const char* const kLengths[] = { "1/64", "1/32", "1/16", "1/8", "1/4" };
+            snprintf(out, size, "%s", kLengths[value % 5]);
+            break;
+        }
+        case kWidthMono:
+            if (value == 0)
+                snprintf(out, size, "Off");
+            else
+                snprintf(out, size, "%d Hz", 40 + value * 46 / 10);
+            break;
         case kDelayTime:
         case kEchoTime: snprintf(out, size, "%s", kTimes[value & 7]); break;
         case kMotionShape:
@@ -263,7 +296,11 @@ void chainActivity(const uint8_t* p, bool active[6])
       (in(kFxLofi) && (p[kColorCrush] != 0 || p[kColorNoise] != 0)) ||
       (in(kFxTrem) && p[kTremDepth] != 0) || (in(kFxChorus) && p[kChorusMix] != 0) ||
       (in(kFxFold) && (p[kFoldAmount] != 0 || p[kFoldBias] != 0)) ||
-      (in(kFxDelay) && p[kDelayMix] != 0);
+      (in(kFxDelay) && p[kDelayMix] != 0) ||
+      (in(kFxBand) && (p[kBandLow] != 0 || p[kBandHigh] != 100)) ||
+      (in(kFxGate) && p[kGateDepth] != 0) || (in(kFxRingMod) && p[kRingModMix] != 0) ||
+      (in(kFxStutter) && p[kStutterHold] != 0) || (in(kFxPhaser) && p[kPhaserMix] != 0) ||
+      (in(kFxWidth) && (p[kWidthAmount] != 50 || p[kWidthMono] != 0));
     active[4] = p[kEchoMix] != 0;
     active[5] = false; // the modulators' links aren't knobs: Ui::modLinks() knows
 }

@@ -246,6 +246,105 @@ class Delay
     uint32_t tail_ = 0, tailBlocks_ = 0; // blocks the repeats still ring; how many a note gets
 };
 
+// Band: keeps one band of the loop, from Low to High, 12 dB an octave each side. It's what
+// makes an effect lane work on the lows, the mids or the highs of the loop it follows.
+class Band
+{
+  public:
+    // Both 0..1 over 20 Hz..20 kHz. Low at 0 and High at 1 pass the loop untouched.
+    void set(float low, float high);
+    void process(float* left, float* right);
+
+  private:
+    float lowWas_ = -1.0f, highWas_ = -1.0f;
+    float cut_ = 0.0f, top_ = 1.0f; // one-pole coefficients; 0 and 1 are "not in the path"
+    float under_[2][2] = {}, over_[2][2] = {};
+};
+
+// Gate: the loop let through while a level is over the threshold. Keyed from the loop itself
+// it's a gate; keyed from another loop it works the other way, a duck: quiet while that one
+// is loud. The level is read once a block (2.9 ms), which is all an attack that fast needs.
+class Gate
+{
+  public:
+    // All 0..1. depth 1 closes it completely.
+    void set(float threshold, float depth, float release);
+    // key: the other loop's level this block, 0..1; below 0, the loop's own.
+    void process(float* left, float* right, float key);
+
+  private:
+    float threshold_ = 0.1f, floor_ = 0.0f, release_ = 0.001f;
+    float gain_ = 1.0f;
+};
+
+// Ring mod: the loop multiplied by a sine.
+class RingMod
+{
+  public:
+    void set(float freq, float mix); // both 0..1; freq over 20 Hz..5 kHz
+    void process(float* left, float* right);
+
+  private:
+    float freqWas_ = -1.0f, step_ = 0.0f, phase_ = 0.0f; // phase -1..1, a whole turn
+    float mix_ = 0.0f, lastMix_ = 0.0f;
+};
+
+// Stutter: while Hold is on, the slice just heard, again and again. Stereo, 16-bit, in loop
+// memory: 128 KB a loop.
+class Stutter
+{
+  public:
+    static constexpr uint32_t kFrames = 32768; // 0.74 s a side, a power of two
+    void init(int16_t* memory)                 // 2 * kFrames samples
+    {
+        line_ = memory;
+    }
+    // sliceFrames: one longer than the line can hold is halved until it fits.
+    void set(float sliceFrames, bool hold);
+    void process(float* left, float* right);
+    bool holding() const { return holding_ || blend_ > 0.0f; }
+    void rest()
+    {
+        holding_ = false;
+        blend_ = 0.0f;
+        filled_ = 0;
+    }
+
+  private:
+    static constexpr int kEdge = 32; // frames a slice fades in and out over
+    int16_t* line_ = nullptr;
+    uint32_t write_ = 0, filled_ = 0;
+    uint32_t length_ = 4096, start_ = 0, grabbed_ = 0, at_ = 0;
+    bool want_ = false, holding_ = false;
+    float blend_ = 0.0f; // 0 the loop, 1 the slice
+};
+
+// Phaser: four all-pass stages a side, swept by a triangle, the two sides a quarter turn apart.
+class Phaser
+{
+  public:
+    void set(float rate, float depth, float feedback, float mix); // all 0..1
+    void process(float* left, float* right);
+
+  private:
+    float rate_ = 0.0f, depth_ = 0.0f, feedback_ = 0.0f, mix_ = 0.0f, lastMix_ = 0.0f;
+    float phase_ = 0.0f;
+    float coef_[2] = { 0.9f, 0.9f };
+    float state_[2][4] = {}, back_[2] = {};
+};
+
+// Width: the difference between the two sides turned up or down, and optionally taken out of
+// the bottom of the loop. A mono loop has no difference, so it does nothing to one.
+class Width
+{
+  public:
+    void set(float width, float monoBelow); // width 0.5 is as it was
+    void process(float* left, float* right);
+
+  private:
+    float width_ = 1.0f, lastWidth_ = 1.0f, cut_ = 0.0f, low_ = 0.0f;
+};
+
 // Fold: a wavefolder. The loop is turned up and whatever passes full scale is folded back on
 // itself, so loud parts grow overtones where a clipper would flatten them. It holds no audio:
 // a few numbers a loop.

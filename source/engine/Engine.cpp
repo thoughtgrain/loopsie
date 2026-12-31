@@ -11,6 +11,7 @@ constexpr uint32_t kPeakCells = kMaxFrames >> Engine::kPeakShift;
 constexpr uint32_t kEchoBytes = Echo::kFrames * 2 * sizeof(int16_t);
 constexpr uint32_t kSpaceBytes = Space::kMemoryFloats * sizeof(float);
 constexpr uint32_t kDelayBytes = Delay::kFrames * sizeof(int16_t); // a loop's own delay line
+constexpr uint32_t kStutterBytes = Stutter::kFrames * 2 * sizeof(int16_t); // and its slice
 constexpr int64_t kOne = (int64_t)1 << 32;
 
 // A float as 32.32 fixed point, rounded towards zero like the cast it replaces. The cast
@@ -126,7 +127,7 @@ void Engine::morphStep()
 uint32_t Engine::reservedBytes()
 {
     return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4 +
-           kCaptureFrames * 4 + Clouds::kBytes + kTracks * kDelayBytes;
+           kCaptureFrames * 4 + Clouds::kBytes + kTracks * (kDelayBytes + kStutterBytes);
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -170,6 +171,8 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     {
         tracks_[i].delay.init(reinterpret_cast<int16_t*>(next));
         next += kDelayBytes;
+        tracks_[i].stutter.init(reinterpret_cast<int16_t*>(next));
+        next += kStutterBytes;
     }
     pool_.init(next, bytes - reservedBytes());
 
@@ -2795,6 +2798,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             clearBlock(feedOutL_[index]);
             clearBlock(feedOutR_[index]);
         }
+        keyLevel_[index] = 0.0f;
         t.live = false;
         if (t.state == TrackState::kLoading)
             continue;
@@ -3088,8 +3092,13 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         const bool delayed = has(kFxDelay);
         if (!delayed)
             t.delay.rest();
+        // The same for a held slice: Hold outlasts the loop it was taken from.
+        const bool stuttered = has(kFxStutter);
+        if (!stuttered)
+            t.stutter.rest();
         const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f &&
-                            t.lastR == 0.0f && !(delayed && t.delay.ringing());
+                            t.lastR == 0.0f && !(delayed && t.delay.ringing()) &&
+                            !(stuttered && t.stutter.holding());
         // Grains after the other effect still have to run out when the loop has gone quiet.
         if (silent && grainLate && !ringGrains)
             addGrains(index, grainMix, l, r);
@@ -3134,6 +3143,61 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                       value(index, kDelayTone),
                       value(index, kDelayMix));
                     t.delay.process(l, r);
+                    continue;
+                }
+                if (kind == kFxBand)
+                {
+                    t.band.set(value(index, kBandLow), value(index, kBandHigh));
+                    t.band.process(l, r);
+                    continue;
+                }
+                if (kind == kFxGate)
+                {
+                    const int key = params_[index][kGateKey].load(std::memory_order_relaxed);
+                    t.gate.set(value(index, kGateThreshold),
+                               value(index, kGateDepth),
+                               value(index, kGateRelease));
+                    // Keyed from itself (the knob's own loop counts as that too), or another.
+                    t.gate.process(
+                      l,
+                      r,
+                      key < 1 || key > kTracks || key - 1 == index ? -1.0f : keyLevel_[key - 1]);
+                    continue;
+                }
+                if (kind == kFxRingMod)
+                {
+                    t.ringMod.set(value(index, kRingModFreq), value(index, kRingModMix));
+                    t.ringMod.process(l, r);
+                    continue;
+                }
+                if (kind == kFxStutter)
+                {
+                    static constexpr float kBars[5] = {
+                        0.015625f, 0.03125f, 0.0625f, 0.125f, 0.25f
+                    };
+                    const float bar = barFrames_ != 0
+                                        ? (float)barFrames_
+                                        : kSampleRate * 240.0f / (float)globals_[kTempo].load();
+                    const int length =
+                      params_[index][kStutterLength].load(std::memory_order_relaxed);
+                    t.stutter.set(bar * kBars[length > 4 ? 4 : length],
+                                  value(index, kStutterHold) >= 0.5f);
+                    t.stutter.process(l, r);
+                    continue;
+                }
+                if (kind == kFxPhaser)
+                {
+                    t.phaser.set(value(index, kPhaserRate),
+                                 value(index, kPhaserDepth),
+                                 value(index, kPhaserFeedback),
+                                 value(index, kPhaserMix));
+                    t.phaser.process(l, r);
+                    continue;
+                }
+                if (kind == kFxWidth)
+                {
+                    t.width.set(value(index, kWidthAmount), value(index, kWidthMono));
+                    t.width.process(l, r);
                     continue;
                 }
                 if (kind == kFxFold)
@@ -3236,6 +3300,18 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                                  value(index, kFilterRate));
                 t.resonators.feed(l, r);
                 t.resonators.process(l, r);
+            }
+
+            // What another loop's Gate is keyed from: every other frame is plenty for a level.
+            if (!t.muted)
+            {
+                float most = 0.0f;
+                for (int i = 0; i < kBlock; i += 2)
+                {
+                    const float m = l[i] < 0.0f ? -l[i] : l[i];
+                    most = m > most ? m : most;
+                }
+                keyLevel_[index] = most;
             }
 
             // Level 80 is unity; the pan is a balance, so the centre loses nothing.

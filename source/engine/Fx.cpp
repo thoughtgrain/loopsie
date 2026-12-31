@@ -390,6 +390,284 @@ void Delay::process(float* left, float* right)
         tail_--;
 }
 
+namespace
+{
+// A knob as a one-pole coefficient: 0..1 over `from` Hz and up, `span` times.
+float poleFor(float knob, float from, float span)
+{
+    const float w = 6.2832f * from * powf(span, clampf(knob, 0.0f, 1.0f)) * (1.0f / kSampleRate);
+    return w / (1.0f + w);
+}
+} // namespace
+
+void Band::set(float low, float high)
+{
+    if (low != lowWas_)
+    {
+        lowWas_ = low;
+        cut_ = low <= 0.0f ? 0.0f : poleFor(low, 20.0f, 1000.0f);
+    }
+    if (high != highWas_)
+    {
+        highWas_ = high;
+        top_ = high >= 1.0f ? 1.0f : poleFor(high, 20.0f, 1000.0f);
+    }
+}
+
+void Band::process(float* left, float* right)
+{
+    for (int side = 0; side < 2; side++)
+    {
+        float* io = side == 0 ? left : right;
+        float u0 = under_[side][0], u1 = under_[side][1];
+        float o0 = over_[side][0], o1 = over_[side][1];
+        if (cut_ > 0.0f)
+        {
+            for (int i = 0; i < kBlock; i++)
+            {
+                u0 += cut_ * (io[i] - u0);
+                const float once = io[i] - u0;
+                u1 += cut_ * (once - u1);
+                io[i] = once - u1;
+            }
+        }
+        if (top_ < 1.0f)
+        {
+            for (int i = 0; i < kBlock; i++)
+            {
+                o0 += top_ * (io[i] - o0);
+                o1 += top_ * (o0 - o1);
+                io[i] = o1;
+            }
+        }
+        under_[side][0] = u0;
+        under_[side][1] = u1;
+        over_[side][0] = o0;
+        over_[side][1] = o1;
+    }
+}
+
+void Gate::set(float threshold, float depth, float release)
+{
+    const float t = clampf(threshold, 0.0f, 1.0f);
+    threshold_ = t * t;
+    floor_ = 1.0f - clampf(depth, 0.0f, 1.0f);
+    // 10 ms .. 2 s to close.
+    const float r = clampf(release, 0.0f, 1.0f);
+    release_ = 1.0f / (kSampleRate * (0.01f + r * r * 2.0f));
+}
+
+void Gate::process(float* left, float* right, float key)
+{
+    const bool own = key < 0.0f;
+    float level = key;
+    if (own)
+    {
+        level = 0.0f;
+        for (int i = 0; i < kBlock; i++)
+        {
+            const float l = left[i] < 0.0f ? -left[i] : left[i];
+            const float r = right[i] < 0.0f ? -right[i] : right[i];
+            level = l > level ? l : level;
+            level = r > level ? r : level;
+        }
+    }
+    const bool over = level > threshold_;
+    // A gate opens fast and closes slowly; a duck goes down fast and comes back slowly. Either
+    // way it's quick when the key goes over and at Release's pace when it drops back.
+    const float target = over == own ? 1.0f : floor_;
+    const float pace = over ? 0.02f : release_ * 3.0f;
+    float gain = gain_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        gain += (target - gain) * pace;
+        left[i] *= gain;
+        right[i] *= gain;
+    }
+    gain_ = gain;
+}
+
+void RingMod::set(float freq, float mix)
+{
+    if (freq != freqWas_)
+    {
+        freqWas_ = freq;
+        step_ = 2.0f * 20.0f * powf(250.0f, clampf(freq, 0.0f, 1.0f)) * (1.0f / kSampleRate);
+    }
+    mix_ = clampf(mix, 0.0f, 1.0f);
+}
+
+void RingMod::process(float* left, float* right)
+{
+    const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
+    float mix = lastMix_, phase = phase_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        mix += mixStep;
+        phase += step_;
+        if (phase > 1.0f)
+            phase -= 2.0f;
+        // A sine from a parabola, and once more to take most of the error out: no library call.
+        const float mag = phase < 0.0f ? -phase : phase;
+        float sine = 4.0f * phase * (1.0f - mag);
+        sine += 0.225f * (sine * (sine < 0.0f ? -sine : sine) - sine);
+        const float by = 1.0f + mix * (sine - 1.0f);
+        left[i] *= by;
+        right[i] *= by;
+    }
+    lastMix_ = mix_;
+    phase_ = phase;
+}
+
+void Stutter::set(float sliceFrames, bool hold)
+{
+    uint32_t frames = sliceFrames < 128.0f ? 128u : (uint32_t)sliceFrames;
+    while (frames > kFrames - 256)
+        frames >>= 1;
+    length_ = frames;
+    want_ = hold;
+}
+
+void Stutter::process(float* left, float* right)
+{
+    if (line_ == nullptr)
+        return;
+    constexpr uint32_t kMask = kFrames - 1;
+    if (want_ && !holding_ && filled_ >= length_)
+    {
+        // The slice is what was just heard, ending now. It's fixed until Hold is let go: a
+        // shorter Length while it's held repeats less of the same slice.
+        holding_ = true;
+        grabbed_ = length_;
+        start_ = write_ - length_;
+        at_ = 0;
+    }
+    else if (!want_)
+    {
+        holding_ = false;
+    }
+    if (!holding_ && blend_ <= 0.0f)
+    {
+        for (int i = 0; i < kBlock; i++)
+        {
+            const uint32_t w = (write_ & kMask) * 2;
+            line_[w] = (int16_t)(clampf(left[i], -1.0f, 1.0f) * 32767.0f);
+            line_[w + 1] = (int16_t)(clampf(right[i], -1.0f, 1.0f) * 32767.0f);
+            write_++;
+        }
+        filled_ = filled_ + kBlock > kFrames ? kFrames : filled_ + kBlock;
+        return;
+    }
+    const uint32_t length = length_ < grabbed_ ? length_ : grabbed_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        // Into the slice and back out of it over a few frames, so neither end clicks.
+        blend_ += holding_ ? 1.0f / kEdge : -1.0f / kEdge;
+        blend_ = clampf(blend_, 0.0f, 1.0f);
+        if (at_ >= length)
+            at_ = 0;
+        const uint32_t from = length - 1 - at_;
+        const uint32_t near = at_ < from ? at_ : from;
+        const float edge = near >= (uint32_t)kEdge ? 1.0f : (float)near * (1.0f / kEdge);
+        const uint32_t r = ((start_ + at_) & kMask) * 2;
+        const float sliceL = (float)line_[r] * (1.0f / 32768.0f) * edge;
+        const float sliceR = (float)line_[r + 1] * (1.0f / 32768.0f) * edge;
+        at_++;
+        if (!holding_)
+        {
+            // Let go: the loop is being written down again from here.
+            const uint32_t w = (write_ & kMask) * 2;
+            line_[w] = (int16_t)(clampf(left[i], -1.0f, 1.0f) * 32767.0f);
+            line_[w + 1] = (int16_t)(clampf(right[i], -1.0f, 1.0f) * 32767.0f);
+            write_++;
+        }
+        left[i] += blend_ * (sliceL - left[i]);
+        right[i] += blend_ * (sliceR - right[i]);
+    }
+}
+
+void Phaser::set(float rate, float depth, float feedback, float mix)
+{
+    const float r = clampf(rate, 0.0f, 1.0f);
+    rate_ = (0.05f + r * r * 8.0f) * ((float)kBlock / kSampleRate); // turns a block
+    depth_ = clampf(depth, 0.0f, 1.0f);
+    feedback_ = clampf(feedback, 0.0f, 1.0f) * 0.85f;
+    mix_ = clampf(mix, 0.0f, 1.0f) * 0.5f; // the knob's top is the deepest notches: half and half
+}
+
+void Phaser::process(float* left, float* right)
+{
+    phase_ += rate_;
+    if (phase_ >= 1.0f)
+        phase_ -= 1.0f;
+    const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
+    for (int side = 0; side < 2; side++)
+    {
+        float* io = side == 0 ? left : right;
+        float turn = phase_ + (side == 0 ? 0.0f : 0.25f);
+        turn = turn >= 1.0f ? turn - 1.0f : turn;
+        const float wave = turn < 0.5f ? 4.0f * turn - 1.0f : 3.0f - 4.0f * turn;
+        // 200 Hz .. 4.2 kHz, squared so the sweep spends its time evenly by ear.
+        const float where = 0.5f + 0.5f * wave * depth_;
+        const float t = 3.1416f * (200.0f + where * where * 4000.0f) * (1.0f / kSampleRate);
+        const float want = (1.0f - t) / (1.0f + t);
+        const float coefStep = (want - coef_[side]) * (1.0f / kBlock);
+        float a = coef_[side], back = back_[side], mix = lastMix_;
+        float* z = state_[side];
+        for (int i = 0; i < kBlock; i++)
+        {
+            a += coefStep;
+            mix += mixStep;
+            float x = io[i] + back * feedback_;
+            for (int stage = 0; stage < 4; stage++)
+            {
+                const float y = z[stage] - a * x;
+                z[stage] = x + a * y;
+                x = y;
+            }
+            back = clampf(x, -2.0f, 2.0f);
+            io[i] += mix * (x - io[i]);
+        }
+        coef_[side] = want;
+        back_[side] = back;
+    }
+    lastMix_ = mix_;
+}
+
+void Width::set(float width, float monoBelow)
+{
+    width_ = clampf(width, 0.0f, 1.0f) * 2.0f;
+    const float m = clampf(monoBelow, 0.0f, 1.0f);
+    const float w = 6.2832f * (40.0f + m * 460.0f) * (1.0f / kSampleRate);
+    cut_ = m <= 0.0f ? 0.0f : w / (1.0f + w);
+}
+
+void Width::process(float* left, float* right)
+{
+    // As it was, and it has been for a block: nothing to do, and the sums below wouldn't give
+    // back the very same numbers.
+    if (width_ == 1.0f && lastWidth_ == 1.0f && cut_ <= 0.0f)
+        return;
+    const float step = (width_ - lastWidth_) * (1.0f / kBlock);
+    float width = lastWidth_, low = low_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        width += step;
+        const float middle = 0.5f * (left[i] + right[i]);
+        float side = 0.5f * (left[i] - right[i]);
+        if (cut_ > 0.0f)
+        {
+            low += cut_ * (side - low);
+            side -= low;
+        }
+        side *= width;
+        left[i] = middle + side;
+        right[i] = middle - side;
+    }
+    lastWidth_ = width_;
+    low_ = low;
+}
+
 void Fold::set(float amount, float bias, float tone, float mix)
 {
     if (amount != amount_)

@@ -28,6 +28,12 @@ enum Device : uint8_t
     kDevChorus,
     kDevFold,
     kDevDelay,
+    kDevBand,
+    kDevGate,
+    kDevRingMod,
+    kDevStutter,
+    kDevPhaser,
+    kDevWidth,
     kDeviceCount
 };
 
@@ -149,6 +155,23 @@ enum Param : uint8_t
     kDelayFeedback,
     kDelayTone,
     kDelayMix, // 50 is the loop and its repeats alike; 100 is the repeats alone
+    // Six small effects, none holding more than a few numbers a loop but Stutter's slice.
+    kBandLow,  // Band: what's kept starts here... (both 0..100 over 20 Hz..20 kHz)
+    kBandHigh, // ...and ends here
+    kGateThreshold,
+    kGateDepth,
+    kGateRelease,
+    kGateKey,     // 0 the loop itself (a gate); 1..4 that loop (a duck: quiet while it's loud)
+    kRingModFreq, // 0..100 over 20 Hz..5 kHz
+    kRingModMix,
+    kStutterHold,   // 1: the slice just heard, over and over
+    kStutterLength, // 0..4: 1/64, 1/32, 1/16, 1/8, 1/4 of a bar
+    kPhaserRate,
+    kPhaserDepth,
+    kPhaserFeedback,
+    kPhaserMix,
+    kWidthAmount, // 0 mono, 50 as it is, 100 twice as wide
+    kWidthMono,   // the bottom of the loop to the middle: 0 off, up to 500 Hz
     kParamCount
 };
 
@@ -200,6 +223,17 @@ inline bool modulatable(Param id)
         case kDelayFeedback:
         case kDelayTone:
         case kDelayMix:
+        case kBandLow:
+        case kBandHigh:
+        case kGateThreshold:
+        case kGateDepth:
+        case kRingModFreq:
+        case kRingModMix:
+        case kPhaserRate:
+        case kPhaserDepth:
+        case kPhaserFeedback:
+        case kPhaserMix:
+        case kWidthAmount:
         case kChorusRate:
         case kChorusDepth:
         case kChorusFeedback:
@@ -251,10 +285,18 @@ enum FxKind : uint8_t
     kFxChorus,
     kFxFold,
     kFxDelay,
+    kFxBand,
+    kFxGate,
+    kFxRingMod,
+    kFxStutter,
+    kFxPhaser,
+    kFxWidth,
     kFxKindCount
 };
-constexpr const char* kFxNames[kFxKindCount] = { "Off",   "Filter",  "Grain",  "Drive", "Resonator",
-                                                 "Lo-fi", "Tremolo", "Chorus", "Fold",  "Delay" };
+constexpr const char* kFxNames[kFxKindCount] = { "Off",       "Filter",  "Grain",   "Drive",
+                                                 "Resonator", "Lo-fi",   "Tremolo", "Chorus",
+                                                 "Fold",      "Delay",   "Band",    "Gate",
+                                                 "Ring mod",  "Stutter", "Phaser",  "Width" };
 
 // What a track records. Stored in project files: add at the end.
 enum RecordFrom : uint8_t
@@ -385,7 +427,23 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Time", kDevDelay, 3, 7 },
     { "Feedback", kDevDelay, 40, 100 },
     { "Tone", kDevDelay, 60, 100 },
-    { "Mix", kDevDelay, 50, 100 },
+    { "Mix", kDevDelay, 0, 100 },
+    { "Low", kDevBand, 0, 100 },
+    { "High", kDevBand, 100, 100 },
+    { "Thresh", kDevGate, 30, 100 },
+    { "Depth", kDevGate, 0, 100 },
+    { "Release", kDevGate, 30, 100 },
+    { "Key", kDevGate, 0, 4 },
+    { "Freq", kDevRingMod, 50, 100 },
+    { "Mix", kDevRingMod, 0, 100 },
+    { "Hold", kDevStutter, 0, 1 },
+    { "Length", kDevStutter, 2, 4 },
+    { "Rate", kDevPhaser, 30, 100 },
+    { "Depth", kDevPhaser, 70, 100 },
+    { "Feedback", kDevPhaser, 40, 100 },
+    { "Mix", kDevPhaser, 0, 100 },
+    { "Width", kDevWidth, 50, 100 },
+    { "Mono <", kDevWidth, 0, 100 },
 };
 
 // What a track with no loop plays through its effects (kTapeLive). From kSourceLoop1 on it's
@@ -406,10 +464,11 @@ inline uint32_t trimFrames(uint32_t length, uint32_t units)
 // The shortest stretch the loop points may leave playing.
 constexpr uint32_t kTrimMinFrames = 512;
 
-constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",    "Grain",  "Filter", "Drive",
-                                                     "Echo",    "Motion", "Mix",    "Resonator",
-                                                     "Grain 2", "Off",    "Lo-fi",  "Tremolo",
-                                                     "Chorus",  "Fold",   "Delay" };
+constexpr const char* kDeviceNames[kDeviceCount] = {
+    "Tape",      "Grain",   "Filter", "Drive",    "Echo",    "Motion", "Mix",
+    "Resonator", "Grain 2", "Off",    "Lo-fi",    "Tremolo", "Chorus", "Fold",
+    "Delay",     "Band",    "Gate",   "Ring mod", "Stutter", "Phaser", "Width"
+};
 
 // All the grains there are, shared by the four loops: each loop's Grains knob is its share.
 constexpr int kGrainPool = 64;

@@ -172,6 +172,7 @@ class ChainPage final : public Page
     void drawRing(Ui&, int top, int height);
     void drawChorus(Ui&, int top, int height);
     void drawDelay(Ui&, int top, int height);
+    void drawResponse(Ui&, int top, int height);
     void drawRoute(Ui&, int top, int height);
     HomePage* home_ = nullptr;
     int8_t waveTrack_ = -1;

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <vector>
 
 using namespace looper;
@@ -368,6 +369,12 @@ void fxFor(R& rig, int track, int param)
                      : d == kDevChorus  ? kFxChorus
                      : d == kDevFold    ? kFxFold
                      : d == kDevDelay   ? kFxDelay
+                     : d == kDevBand    ? kFxBand
+                     : d == kDevGate    ? kFxGate
+                     : d == kDevRingMod ? kFxRingMod
+                     : d == kDevStutter ? kFxStutter
+                     : d == kDevPhaser  ? kFxPhaser
+                     : d == kDevWidth   ? kFxWidth
                                         : -1;
     if (kind >= 0)
         rig.press(Engine::kSetParam, track, kFx1Type, kind);
@@ -391,7 +398,9 @@ void testEachEffectDoesSomething()
                            { "noise", kColorNoise, 80 },     { "pan", kPan, 0 },
                            { "tremolo", kTremDepth, 100 },   { "chorus", kChorusMix, 50 },
                            { "fold", kFoldAmount, 60 },      { "fold bias", kFoldBias, 60 },
-                           { "delay", kDelayMix, 100 } };
+                           { "delay", kDelayMix, 100 },      { "band low", kBandLow, 70 },
+                           { "band high", kBandHigh, 20 },   { "ring mod", kRingModMix, 100 },
+                           { "stutter", kStutterHold, 1 },   { "phaser", kPhaserMix, 100 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {
@@ -1781,6 +1790,7 @@ void testDelayAndEffectLanes()
         rig.press(Engine::kSetParam, 0, kFx1Type, kFxDelay);
         rig.press(Engine::kSetParam, 0, kFx2Type, kFxOff);
         rig.press(Engine::kSetParam, 0, kDelayFeedback, 30);
+        rig.press(Engine::kSetParam, 0, kDelayMix, 50);
         rig.press(Engine::kSetParam, 0, kDelayTime, 0);
         rig.run(400);
         rig.press(Engine::kPlayStop, 0);
@@ -1904,6 +1914,326 @@ void testDelayAndEffectLanes()
         CHECK(filtered < direct * 0.5);
         CHECK(middleMuted == 0.0);
         CHECK(ring == 0.0 && offRing == 0.0);
+    }
+}
+
+void testSmallEffects()
+{
+    printf("band, gate, ring mod, stutter, phaser, width\n");
+    // A tone of `hz` through `run`, and how loud it comes out once it has settled (1 = as loud).
+    auto through =
+      [](double hz, const std::function<void(float*, float*, int)>& run, double right = 1.0)
+    {
+        double in = 0.0, out = 0.0, phase = 0.0;
+        for (int b = 0; b < 400; b++)
+        {
+            float l[kBlock], r[kBlock];
+            for (int i = 0; i < kBlock; i++)
+            {
+                l[i] = (float)(0.25 * sin(phase));
+                r[i] = (float)(right * 0.25 * sin(phase));
+                phase += 6.283185307 * hz / 44100.0;
+            }
+            // (Summed in the same order as what comes out, so untouched reads as exactly 1.)
+            for (int i = 0; i < kBlock && b >= 200; i++)
+                in += (double)l[i] * l[i] + (double)r[i] * r[i];
+            run(l, r, b);
+            bool finite = true;
+            for (int i = 0; i < kBlock && b >= 200; i++)
+            {
+                finite = finite && std::isfinite(l[i]) && std::isfinite(r[i]);
+                out += (double)l[i] * l[i] + (double)r[i] * r[i];
+            }
+            CHECK(finite);
+        }
+        return sqrt(out / in);
+    };
+
+    // Band: at its ends it changes nothing at all; set to the mids it keeps them and loses
+    // what's an octave and more outside.
+    {
+        Band open;
+        const double same = through(1000.0,
+                                    [&](float* l, float* r, int)
+                                    {
+                                        open.set(0.0f, 1.0f);
+                                        open.process(l, r);
+                                    });
+        CHECK(same == 1.0);
+        auto kept = [&](double hz)
+        {
+            Band band;
+            return through(hz,
+                           [&](float* l, float* r, int)
+                           {
+                               band.set(0.5f, 0.6f); // 632 Hz .. 1.26 kHz
+                               band.process(l, r);
+                           });
+        };
+        const double low = kept(80.0), mid = kept(900.0), high = kept(9000.0);
+        printf(
+          "  band 632 Hz-1.26 kHz keeps: 80 Hz %.3f, 900 Hz %.3f, 9 kHz %.3f\n", low, mid, high);
+        CHECK(mid > 0.25 && low < 0.03 && high < 0.03);
+    }
+
+    // Gate: a loud loop goes through and a quiet one doesn't; keyed from another loop it's the
+    // other way round, and it comes back when that loop stops.
+    {
+        auto gated = [&](double amplitude, float key)
+        {
+            Gate gate;
+            return through(440.0,
+                           [&](float* l, float* r, int)
+                           {
+                               for (int i = 0; i < kBlock; i++)
+                               {
+                                   l[i] *= (float)amplitude;
+                                   r[i] *= (float)amplitude;
+                               }
+                               gate.set(0.3f, 1.0f, 0.1f); // opens over 0.09
+                               gate.process(l, r, key);
+                           }) /
+                   amplitude;
+        };
+        const double loud = gated(1.0, -1.0f), quiet = gated(0.1, -1.0f);
+        const double ducked = gated(1.0, 0.5f), free = gated(1.0, 0.0f);
+        printf("  gate: loud %.3f, quiet %.3f; keyed: other loud %.3f, other silent %.3f\n",
+               loud,
+               quiet,
+               ducked,
+               free);
+        CHECK(loud > 0.99 && quiet < 0.001 && ducked < 0.001 && free > 0.99);
+        Gate half;
+        const double halved = through(440.0,
+                                      [&](float* l, float* r, int)
+                                      {
+                                          half.set(1.0f, 0.5f, 0.1f); // never opens; depth a half
+                                          half.process(l, r, -1.0f);
+                                      });
+        CHECK(fabs(halved - 0.5) < 0.01);
+    }
+
+    // Ring mod: at Mix 0 nothing; at 100 the tone itself is gone and there's half the power.
+    {
+        RingMod off;
+        CHECK(through(440.0,
+                      [&](float* l, float* r, int)
+                      {
+                          off.set(0.5f, 0.0f);
+                          off.process(l, r);
+                      }) == 1.0);
+        RingMod ring;
+        std::vector<float> out;
+        const double level = through(1000.0,
+                                     [&](float* l, float* r, int b)
+                                     {
+                                         ring.set(0.5f, 1.0f); // 316 Hz
+                                         ring.process(l, r);
+                                         if (b >= 200)
+                                             out.insert(out.end(), l, l + kBlock);
+                                     });
+        // What's left at 1 kHz itself: correlate with it.
+        double re = 0.0, im = 0.0;
+        for (size_t i = 0; i < out.size(); i++)
+        {
+            re += out[i] * cos(6.283185307 * 1000.0 * (double)i / 44100.0);
+            im += out[i] * sin(6.283185307 * 1000.0 * (double)i / 44100.0);
+        }
+        const double left = 2.0 * sqrt(re * re + im * im) / (double)out.size() / 0.25;
+        printf("  ring mod: level %.3f, of the tone itself %.4f\n", level, left);
+        CHECK(fabs(level - 0.7071) < 0.03 && left < 0.02);
+    }
+
+    // Stutter: off, it's the loop. Held, it's the last slice again and again, and let go it's
+    // the loop again.
+    {
+        std::vector<int16_t> line(Stutter::kFrames * 2, 0);
+        Stutter stutter;
+        stutter.init(line.data());
+        const int slice = 1024;
+        std::vector<float> in, out;
+        uint32_t noise = 1;
+        for (int b = 0; b < 120; b++)
+        {
+            float l[kBlock], r[kBlock];
+            for (int i = 0; i < kBlock; i++)
+            {
+                noise = noise * 1664525u + 1013904223u;
+                l[i] = (float)((int)(noise >> 16) - 32768) / 65536.0f;
+                r[i] = -l[i];
+            }
+            in.insert(in.end(), l, l + kBlock);
+            stutter.set((float)slice, b >= 40 && b < 80);
+            stutter.process(l, r);
+            bool apart = true; // the two sides stay their own
+            for (int i = 0; i < kBlock; i++)
+                apart = apart && fabsf(l[i] + r[i]) < 0.0001f;
+            CHECK(apart);
+            out.insert(out.end(), l, l + kBlock);
+        }
+        bool before = true, after = true, repeats = true, isSlice = true;
+        for (int i = 0; i < 40 * kBlock; i++)
+            before = before && out[i] == in[i];
+        for (int i = 81 * kBlock; i < 120 * kBlock; i++)
+            after = after && out[i] == in[i];
+        const int held = 40 * kBlock;
+        for (int i = held + 64; i < held + slice - 64; i++)
+        {
+            // Away from its faded ends, a pass of the slice is the 1024 frames before the hold...
+            isSlice = isSlice && fabsf(out[i] - in[i - slice]) < 0.0001f;
+            // ...and every later pass is the same again.
+            for (int pass = 1; pass < 4; pass++)
+                repeats = repeats && out[i + pass * slice] == out[i];
+        }
+        CHECK(before && after && isSlice && repeats);
+        CHECK(fabsf(out[held + slice - 1]) < 0.001f); // a slice ends on nothing
+        CHECK(!stutter.holding());
+    }
+
+    // Phaser: at Mix 0 nothing. On, it takes notches out, so a held sweep position passes some
+    // pitches and all but removes others; and with everything up it stays finite.
+    {
+        Phaser off;
+        CHECK(through(440.0,
+                      [&](float* l, float* r, int)
+                      {
+                          off.set(0.3f, 0.7f, 0.4f, 0.0f);
+                          off.process(l, r);
+                      }) == 1.0);
+        double least = 10.0, most = 0.0;
+        for (double hz = 100.0; hz < 12000.0; hz *= 1.06)
+        {
+            Phaser still;
+            const double kept = through(hz,
+                                        [&](float* l, float* r, int)
+                                        {
+                                            still.set(0.0f, 0.0f, 0.0f, 1.0f);
+                                            still.process(l, r);
+                                        });
+            least = kept < least ? kept : least;
+            most = kept > most ? kept : most;
+        }
+        printf("  phaser, not sweeping: keeps %.3f to %.3f across the range\n", least, most);
+        CHECK(least < 0.1 && most > 0.95 && most < 1.01);
+        Phaser wild;
+        const double loud = through(700.0,
+                                    [&](float* l, float* r, int)
+                                    {
+                                        wild.set(1.0f, 1.0f, 1.0f, 1.0f);
+                                        wild.process(l, r);
+                                    });
+        CHECK(loud < 8.0);
+    }
+
+    // Width: at 50 nothing; at 0 the two sides are the same; Mono < takes the difference out
+    // of the bottom and leaves the top.
+    {
+        Width same;
+        CHECK(through(
+                440.0,
+                [&](float* l, float* r, int)
+                {
+                    same.set(0.5f, 0.0f);
+                    same.process(l, r);
+                },
+                -0.5) == 1.0);
+        Width mono;
+        bool together = true;
+        through(
+          440.0,
+          [&](float* l, float* r, int b)
+          {
+              mono.set(0.0f, 0.0f);
+              mono.process(l, r);
+              for (int i = 0; i < kBlock && b > 0; i++) // (it gets there across the first block)
+                  together = together && l[i] == r[i];
+          },
+          -0.5);
+        CHECK(together);
+        auto side = [&](double hz)
+        {
+            Width width;
+            double apart = 0.0, whole = 0.0;
+            through(
+              hz,
+              [&](float* l, float* r, int b)
+              {
+                  for (int i = 0; i < kBlock && b >= 200; i++)
+                      whole += (double)(l[i] - r[i]) * (l[i] - r[i]);
+                  width.set(0.5f, 1.0f); // mono below 500 Hz
+                  width.process(l, r);
+                  for (int i = 0; i < kBlock && b >= 200; i++)
+                      apart += (double)(l[i] - r[i]) * (l[i] - r[i]);
+              },
+              -1.0);
+            return sqrt(apart / whole);
+        };
+        const double bottom = side(50.0), top = side(5000.0);
+        printf("  width, mono below 500 Hz: the difference left at 50 Hz %.3f, at 5 kHz %.3f\n",
+               bottom,
+               top);
+        CHECK(bottom < 0.15 && top > 0.95);
+    }
+
+    // In the engine: a Gate keyed from loop 1 ducks loop 2 while loop 1 plays and lets it back
+    // when loop 1 is muted; and a held Stutter goes on after its loop is stopped.
+    {
+        auto duck = [](bool muteKey)
+        {
+            Rig rig;
+            rig.amplitude = 3000.0;
+            rig.hz = 220.0;
+            rig.press(Engine::kRecord, 0);
+            rig.run(345);
+            rig.press(Engine::kRecord, 0);
+            rig.run(40);
+            rig.hz = 550.0;
+            rig.press(Engine::kRecord, 1);
+            rig.run(345);
+            rig.press(Engine::kRecord, 1);
+            rig.run(40);
+            rig.hz = 0.0;
+            rig.press(Engine::kSetParam, 0, kLevel, 0); // heard: loop 2 alone
+            rig.press(Engine::kSetParam, 1, kFx1Type, kFxGate);
+            rig.press(Engine::kSetParam, 1, kFx2Type, kFxOff);
+            rig.press(Engine::kSetParam, 1, kGateKey, 1);
+            rig.press(Engine::kSetParam, 1, kGateThreshold, 10);
+            rig.press(Engine::kSetParam, 1, kGateDepth, 100);
+            if (muteKey)
+                rig.press(Engine::kMute, 0);
+            rig.run(400);
+            rig.keep = true;
+            rig.run(300);
+            return rmsOf(rig.out);
+        };
+        const double ducked = duck(false), back = duck(true);
+        printf("  loop 2 ducked by loop 1: %.1f, with loop 1 muted %.1f\n", ducked, back);
+        CHECK(ducked < 5.0 && back > 1000.0);
+
+        Rig rig;
+        rig.hz = 330.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        rig.press(Engine::kRecord, 0);
+        rig.run(40);
+        rig.hz = 0.0;
+        rig.press(Engine::kSetParam, 0, kFx1Type, kFxStutter);
+        rig.press(Engine::kSetParam, 0, kFx2Type, kFxOff);
+        rig.run(200);
+        rig.press(Engine::kSetParam, 0, kStutterHold, 1);
+        rig.run(50);
+        rig.press(Engine::kPlayStop, 0);
+        rig.run(200);
+        rig.keep = true;
+        rig.run(50);
+        const double held = rmsOf(rig.out);
+        rig.out.clear();
+        rig.press(Engine::kSetParam, 0, kStutterHold, 0);
+        rig.run(20);
+        rig.out.clear();
+        rig.run(50);
+        printf("  stopped loop: held slice %.1f, let go %.1f\n", held, rmsOf(rig.out));
+        CHECK(held > 500.0 && rmsOf(rig.out) == 0.0);
     }
 }
 
@@ -3121,6 +3451,7 @@ int main()
     testRecLocks();
     testChanceChainsAndBounce();
     testDelayAndEffectLanes();
+    testSmallEffects();
     testGrainPin();
     testColor();
     testEchoAndMotion();

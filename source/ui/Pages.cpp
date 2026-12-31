@@ -609,10 +609,12 @@ void HomePage::draw(Ui& ui)
 
         // (Its two effects by name, in order, lit when they're doing something; then a
         // mark for a tape that's been changed and one for modulators.)
-        static const char* const kShort[kFxKindCount] = {
-            "-", "Filt", "Grain", "Drive", "Reso", "Lofi", "Trem", "Chor", "Fold", "Delay"
-        };
-        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3, 3, 3 };
+        static const char* const kShort[kFxKindCount] = { "-",    "Filt",  "Grain", "Drive",
+                                                          "Reso", "Lofi",  "Trem",  "Chor",
+                                                          "Fold", "Delay", "Band",  "Gate",
+                                                          "RMod", "Stut",  "Phas",  "Width" };
+        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3,
+                                                         3, 3, 3, 3, 3, 3, 3, 3 };
         bool active[6];
         chainActivity(ui.params[i], active);
         int at = 16;
@@ -875,9 +877,10 @@ void ChainPage::followFx(Ui& ui)
 
 Device ChainPage::fxDevice(uint8_t kind)
 {
-    static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter, kDevGrain, kDevColor,
-                                                  kDevFilter2, kDevLofi,   kDevTrem,  kDevChorus,
-                                                  kDevFold,    kDevDelay };
+    static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter,  kDevGrain,  kDevColor,
+                                                  kDevFilter2, kDevLofi,    kDevTrem,   kDevChorus,
+                                                  kDevFold,    kDevDelay,   kDevBand,   kDevGate,
+                                                  kDevRingMod, kDevStutter, kDevPhaser, kDevWidth };
     return kOf[kind % kFxKindCount];
 }
 
@@ -1624,6 +1627,8 @@ void ChainPage::draw(Ui& ui)
             drawChorus(ui, y, tall);
         else if (kind_ == kFxDelay)
             drawDelay(ui, y, tall);
+        else if (kind_ == kFxBand || kind_ == kFxPhaser || kind_ == kFxWidth)
+            drawResponse(ui, y, tall);
         else if (kind_ == kFxOff)
         {
             // Nothing in the slot: the loop as it goes through, untouched.
@@ -2082,6 +2087,12 @@ void ChainPage::drawRoute(Ui& ui, int top, int height)
             case kFxChorus: return kDevChorus;
             case kFxFold: return kDevFold;
             case kFxDelay: return kDevDelay;
+            case kFxBand: return kDevBand;
+            case kFxGate: return kDevGate;
+            case kFxRingMod: return kDevRingMod;
+            case kFxStutter: return kDevStutter;
+            case kFxPhaser: return kDevPhaser;
+            case kFxWidth: return kDevWidth;
             default: return kDevNone;
         }
     };
@@ -2182,7 +2193,15 @@ void ChainPage::drawShape(Ui& ui, int top, int height)
         g.beginStrip(14);
         for (int i = 0; i < kPoints; i++)
         {
-            const float in = sinf(6.2832f * 2.0f * (float)i / (kPoints - 1));
+            float in = sinf(6.2832f * 2.0f * (float)i / (kPoints - 1));
+            // A gate needs something that gets louder and quieter to show what it does, and a
+            // stutter something that doesn't repeat by itself.
+            if (kind_ == kFxGate)
+                in = sinf(6.2832f * 12.0f * (float)i / (kPoints - 1)) *
+                     (0.5f - 0.5f * cosf(6.2832f * 2.0f * (float)i / (kPoints - 1)));
+            else if (kind_ == kFxStutter)
+                in = sinf(6.2832f * (1.0f + 5.0f * (float)i / (kPoints - 1)) * (float)i /
+                          (kPoints - 1));
             float out = in;
             if (pass == 1 && kind_ == kFxColor)
             {
@@ -2200,6 +2219,32 @@ void ChainPage::drawShape(Ui& ui, int top, int height)
                 const float folded = level * (1.0f - fabsf(4.0f * turn - 2.0f));
                 const float mix = (float)p[kFoldMix] * 0.01f;
                 out = in * 0.8f * (1.0f - mix) + folded * mix;
+            }
+            else if (pass == 1 && kind_ == kFxGate)
+            {
+                const float t = (float)p[kGateThreshold] * 0.01f;
+                const float level = 0.5f - 0.5f * cosf(6.2832f * 2.0f * (float)i / (kPoints - 1));
+                // (The picture is of a gate; keyed from another loop it works the other way.)
+                out =
+                  in * 0.8f * (level > t * t * 4.0f ? 1.0f : 1.0f - (float)p[kGateDepth] * 0.01f);
+            }
+            else if (pass == 1 && kind_ == kFxRingMod)
+            {
+                const float mix = (float)p[kRingModMix] * 0.01f;
+                const float turns = 3.0f + (float)p[kRingModFreq] * 0.3f;
+                out = in * 0.8f *
+                      (1.0f + mix * (sinf(6.2832f * turns * (float)i / (kPoints - 1)) - 1.0f));
+            }
+            else if (pass == 1 && kind_ == kFxStutter)
+            {
+                // Held from a third of the way along: the slice before it, over and over.
+                const int slice =
+                  (kPoints / 3) >> (4 - (p[kStutterLength] > 4 ? 4 : p[kStutterLength]));
+                const int from = kPoints / 3, length = slice < 2 ? 2 : slice;
+                const int at =
+                  p[kStutterHold] != 0 && i >= from ? from - length + (i - from) % length : i;
+                const float x = (float)at / (kPoints - 1);
+                out = 0.8f * sinf(6.2832f * (1.0f + 5.0f * x) * x);
             }
             else if (pass == 1)
             {
@@ -2223,7 +2268,13 @@ void ChainPage::drawShape(Ui& ui, int top, int height)
         g.endStrip();
     }
     g.colour(colour::kLabel);
-    g.text(kFontRegular12, kEdge + kWide - 8, top + 4, "a sine in, and what comes out", kRight);
+    g.text(kFontRegular12,
+           kEdge + kWide - 8,
+           top + 4,
+           kind_ == kFxGate      ? "a swelling sound in, and what's let through"
+           : kind_ == kFxStutter ? "a sweep in, and what Hold makes of it"
+                                 : "a sine in, and what comes out",
+           kRight);
 }
 
 // The resonator's eight strings, each where it is tuned on the filter page's scale: taller
@@ -2274,6 +2325,77 @@ void ChainPage::drawRing(Ui& ui, int top, int height)
 
 // The chorus's voices: how far behind the loop each one is as its sweep goes round. Depth is
 // how far they swing, Rate how often, Time where they sit.
+// Band and Phaser as what they keep of each pitch, low on the left, 20 Hz to 20 kHz; Width as
+// how far apart the two sides are.
+void ChainPage::drawResponse(Ui& ui, int top, int height)
+{
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684, kPoints = 115;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    // (Everything kept is a line below the words in the corner, not through them.)
+    const int floor = top + height - 8, reach = height - 34;
+    g.colour(colour::kDim);
+    g.rect(kEdge, floor, kWide, 1);
+    if (kind_ == kFxWidth)
+    {
+        // The middle, and a bar as wide as the loop is left: the lower bar is its bottom end.
+        const int centre = kEdge + kWide / 2, half = kWide / 2 - 24;
+        const int wide = p[kWidthAmount] * half / 100;
+        g.rect(centre, top + 22, 1, height - 30);
+        g.colour(colour::kWhite);
+        g.rect(centre - wide, top + 26, wide * 2 + 1, reach / 2 - 6);
+        g.colour(p[kWidthMono] != 0 ? colour::kAmber : colour::kText);
+        const int low = p[kWidthMono] != 0 ? wide * (100 - p[kWidthMono]) / 300 : wide;
+        g.rect(centre - low, top + 26 + reach / 2, low * 2 + 1, reach / 2 - 6);
+        g.colour(colour::kLabel);
+        g.text(kFontRegular12,
+               kEdge + kWide - 8,
+               top + 4,
+               "how wide: the top of the loop, and its bottom",
+               kRight);
+        return;
+    }
+    for (int tick = 1; tick < 3; tick++) // 200 Hz and 2 kHz
+        g.rect(kEdge + tick * kWide / 3, floor, 1, 5);
+    g.colour(colour::kWhite);
+    g.beginStrip(14);
+    for (int i = 0; i < kPoints; i++)
+    {
+        const float f = 20.0f * powf(1000.0f, (float)i / (kPoints - 1));
+        float keep = 1.0f;
+        if (kind_ == kFxBand)
+        {
+            // Two poles each side, as the effect has.
+            const float low = 20.0f * powf(1000.0f, (float)p[kBandLow] * 0.01f);
+            const float high = 20.0f * powf(1000.0f, (float)p[kBandHigh] * 0.01f);
+            const float up = f / low, down = f / high;
+            if (p[kBandLow] != 0)
+                keep *= up * up / (1.0f + up * up);
+            if (p[kBandHigh] != 100)
+                keep *= 1.0f / (1.0f + down * down);
+        }
+        else
+        {
+            // Four stages at the middle of the sweep: where they come back upside down, a notch.
+            const float turn = 4.0f * atanf(f / 1200.0f);
+            const float mix = (float)p[kPhaserMix] * 0.005f;
+            const float re = 1.0f - mix + mix * cosf(2.0f * turn), im = mix * sinf(2.0f * turn);
+            keep = sqrtf(re * re + im * im);
+        }
+        g.point(kEdge + i * (kWide - 1) / (kPoints - 1), floor - 2 - (int)(keep * (float)reach));
+    }
+    g.endStrip();
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12,
+           kEdge + kWide - 8,
+           top + 4,
+           kind_ == kFxBand ? "what's kept, 20 Hz to 20 kHz"
+                            : "the notches, at the middle of the sweep",
+           kRight);
+}
+
 // The delay as what it does to one hit: the hit, then its repeats along a bar, each as tall as
 // it's loud and greyer as Tone takes its top away.
 void ChainPage::drawDelay(Ui& ui, int top, int height)
