@@ -1,6 +1,6 @@
 Loopsie is a four-loop looper firmware for the **original Polyend Tracker** only. There's no build for the Tracker+ or the Mini.
 
-**This is a test build.** It has been through the host tests, the simulator sessions and the device build. It has not been run on a real Tracker yet. The bootloader isn't touched, so the tracker firmware is always one flash away.
+**This is a test build.** It has been through the host tests, the simulator sessions and the device build. The bootloader isn't touched, so the tracker firmware is always one flash away.
 
 ## New in build 41
 
