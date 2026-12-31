@@ -10,7 +10,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 | Pads | What they do |
 | :--- | :--- |
 | Column 1 | Record into that row's loop. Again closes the take; again overdubs; again ends the overdub. **Shift + column 1** on an empty loop: bounce the other loops into it |
-| Column 2 | Play / stop the loop |
+| Column 2 | Play / stop the loop. **Shift + column 2** on an empty loop: make it an effect lane that plays another loop through its own effects. Again moves on to the next recorded loop, then back to empty |
 | Column 3 | Mute |
 | Column 4 | Undo / redo the last overdub |
 | Columns 1 to 4 on Note, S.Edit and the effect pages | The page's own (below). Mute is Shift + column 1 there |

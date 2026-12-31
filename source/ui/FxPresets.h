@@ -196,5 +196,15 @@ constexpr FxPreset kFxPresetTable[kFxKindCount][kFxPresets] = {
       { "Octave", { { kFoldAmount, 30 }, { kFoldBias, 100 }, { kEnd, 0 } } },
       { "Glass", { { kFoldAmount, 60 }, { kFoldBias, 40 }, { kFoldMix, 60 }, { kEnd, 0 } } },
       { "Dark", { { kFoldAmount, 80 }, { kFoldTone, 35 }, { kEnd, 0 } } } },
+    // Delay
+    { { "Quarter", { { kEnd, 0 } } },
+      { "Eighth", { { kDelayTime, 1 }, { kEnd, 0 } } },
+      { "Dotted", { { kDelayTime, 2 }, { kDelayFeedback, 50 }, { kEnd, 0 } } },
+      { "Slap", { { kDelayTime, 0 }, { kDelayFeedback, 0 }, { kEnd, 0 } } },
+      { "Dub", { { kDelayTime, 4 }, { kDelayFeedback, 70 }, { kDelayTone, 30 }, { kEnd, 0 } } },
+      { "Wash", { { kDelayTime, 1 }, { kDelayFeedback, 85 }, { kDelayTone, 45 }, { kEnd, 0 } } },
+      { "Wet", { { kDelayMix, 100 }, { kEnd, 0 } } },
+      { "Runaway",
+        { { kDelayTime, 2 }, { kDelayFeedback, 100 }, { kDelayTone, 70 }, { kEnd, 0 } } } },
 };
 } // namespace looper

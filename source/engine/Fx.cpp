@@ -326,6 +326,70 @@ void Ring::process(float* left, float* right)
 }
 
 // -- Fold --------------------------------------------------------------------------------------
+void Delay::set(float delayFrames, float feedback, float tone, float mix)
+{
+    uint32_t frames = delayFrames < 64.0f ? 64u : (uint32_t)delayFrames;
+    while (frames > kFrames - 1)
+        frames >>= 1;
+    want_ = frames;
+    feedback_ = clampf(feedback, 0.0f, 1.0f) * 0.95f;
+    // 400 Hz .. open: the repeats lose their top each time round.
+    const float t = clampf(tone, 0.0f, 1.0f);
+    toneCoef_ = 0.055f + t * t * 0.945f;
+    const float m = clampf(mix, 0.0f, 1.0f);
+    dry_ = m <= 0.5f ? 1.0f : 2.0f - 2.0f * m;
+    wet_ = m >= 0.5f ? 1.0f : 2.0f * m;
+    // How long a sound takes to fall 60 dB going round: 6.9 / -ln(feedback) repeats. The
+    // logarithm from its series near 1 is close enough for a count of blocks; capped at 30 s.
+    const float loss = 1.0f - feedback_;
+    const float repeats = 6.9f / (loss * (1.0f + 0.5f * loss));
+    const float blocks = (repeats + 1.0f) * (float)frames * (1.0f / kBlock);
+    tailBlocks_ = blocks > 10336.0f ? 10336u : (uint32_t)blocks + 2u;
+}
+
+void Delay::process(float* left, float* right)
+{
+    if (line_ == nullptr)
+        return;
+    constexpr uint32_t kMask = kFrames - 1;
+    // A new time takes over across one block, the old tap fading into the new: a step would
+    // click, and gliding the tap needs the interpolation this delay does without.
+    const bool moving = want_ != delay_;
+    const uint32_t was = delay_, now = want_;
+    float fade = 0.0f, peak = 0.0f;
+    for (int i = 0; i < kBlock; i++)
+    {
+        const float in = 0.5f * (left[i] + right[i]);
+        float tap =
+          now <= filled_ ? (float)line_[(write_ - now) & kMask] * (1.0f / 32768.0f) : 0.0f;
+        if (moving)
+        {
+            const float old =
+              was <= filled_ ? (float)line_[(write_ - was) & kMask] * (1.0f / 32768.0f) : 0.0f;
+            fade += 1.0f / kBlock;
+            tap = old + fade * (tap - old);
+        }
+        low_ += toneCoef_ * (tap - low_);
+        const float back = clampf(in + low_ * feedback_, -1.0f, 1.0f);
+        line_[write_ & kMask] = (int16_t)(back * 32767.0f);
+        write_++;
+        if (filled_ < kFrames)
+            filled_++;
+        const float m = in < 0.0f ? -in : in;
+        peak = m > peak ? m : peak;
+        left[i] = left[i] * dry_ + low_ * wet_;
+        right[i] = right[i] * dry_ + low_ * wet_;
+    }
+    delay_ = now;
+    // (Kill a denormal before it costs anything: this FPU traps to software on them.)
+    if (low_ < 1e-20f && low_ > -1e-20f)
+        low_ = 0.0f;
+    if (peak > 0.0001f)
+        tail_ = tailBlocks_;
+    else if (tail_ > 0)
+        tail_--;
+}
+
 void Fold::set(float amount, float bias, float tone, float mix)
 {
     if (amount != amount_)

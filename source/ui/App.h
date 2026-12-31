@@ -110,6 +110,7 @@ class App
     // loops into it for as long as the longest of them. `bounceFrom_` is what the loop's
     // Rec from was, plus one, to put back when the take has closed; 0 when none is going.
     void bounce(int track);
+    void follow(int track);
     uint8_t bounceFrom_[kTracks] = {};
     SongPage song_;
     Recorder recorder_;

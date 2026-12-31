@@ -161,8 +161,9 @@ void formatParam(Param id, int value, char* out, int size)
         }
         case kTapeLive:
         {
-            static const char* const kSources[] = { "Loop", "Input", "Loops", "Both" };
-            snprintf(out, size, "%s", kSources[value & 3]);
+            static const char* const kSources[] = { "Loop",   "Input",  "Loops",  "Both",
+                                                    "Loop 1", "Loop 2", "Loop 3", "Loop 4" };
+            snprintf(out, size, "%s", kSources[value & 7]);
             break;
         }
         case kTapeSlice: snprintf(out, size, "%s", kSlices[value % 6]); break;
@@ -200,6 +201,7 @@ void formatParam(Param id, int value, char* out, int size)
             snprintf(out, size, "%s", kShapes[value & 3]);
             break;
         }
+        case kDelayTime:
         case kEchoTime: snprintf(out, size, "%s", kTimes[value & 7]); break;
         case kMotionShape:
         {
@@ -260,7 +262,8 @@ void chainActivity(const uint8_t* p, bool active[6])
       (in(kFxColor) && (p[kColorDrive] != 0 || p[kColorTilt] != 50 || p[kColorCompress] != 0)) ||
       (in(kFxLofi) && (p[kColorCrush] != 0 || p[kColorNoise] != 0)) ||
       (in(kFxTrem) && p[kTremDepth] != 0) || (in(kFxChorus) && p[kChorusMix] != 0) ||
-      (in(kFxFold) && (p[kFoldAmount] != 0 || p[kFoldBias] != 0));
+      (in(kFxFold) && (p[kFoldAmount] != 0 || p[kFoldBias] != 0)) ||
+      (in(kFxDelay) && p[kDelayMix] != 0);
     active[4] = p[kEchoMix] != 0;
     active[5] = false; // the modulators' links aren't knobs: Ui::modLinks() knows
 }

@@ -10,6 +10,7 @@ constexpr float kRampStep = 1.0f / 128.0f; // punch in and out, play and stop: 2
 constexpr uint32_t kPeakCells = kMaxFrames >> Engine::kPeakShift;
 constexpr uint32_t kEchoBytes = Echo::kFrames * 2 * sizeof(int16_t);
 constexpr uint32_t kSpaceBytes = Space::kMemoryFloats * sizeof(float);
+constexpr uint32_t kDelayBytes = Delay::kFrames * sizeof(int16_t); // a loop's own delay line
 constexpr int64_t kOne = (int64_t)1 << 32;
 
 // A float as 32.32 fixed point, rounded towards zero like the cast it replaces. The cast
@@ -125,7 +126,7 @@ void Engine::morphStep()
 uint32_t Engine::reservedBytes()
 {
     return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4 +
-           kCaptureFrames * 4 + Clouds::kBytes;
+           kCaptureFrames * 4 + Clouds::kBytes + kTracks * kDelayBytes;
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -165,6 +166,11 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
     captureOn_.store(false);
     clouds_.init(next, kSampleRate);
     next += Clouds::kBytes;
+    for (int i = 0; i < kTracks; i++)
+    {
+        tracks_[i].delay.init(reinterpret_cast<int16_t*>(next));
+        next += kDelayBytes;
+    }
     pool_.init(next, bytes - reservedBytes());
 
     for (int i = 0; i < kTracks; i++)
@@ -2748,7 +2754,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     bool feeding = false;
     for (int index = 0; index < activeTracks(); index++)
     {
-        fed[index] = params_[index][kTapeLive].load(std::memory_order_relaxed) >= 2 &&
+        fed[index] = params_[index][kTapeLive].load(std::memory_order_relaxed) >= kSourceLoops &&
                      tracks_[index].state == TrackState::kEmpty;
         feeding = feeding || fed[index];
     }
@@ -2948,8 +2954,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             {
                 if (fed[index])
                 {
-                    const bool withInput =
-                      params_[index][kTapeLive].load(std::memory_order_relaxed) == 3;
+                    const int source = params_[index][kTapeLive].load(std::memory_order_relaxed);
+                    const bool withInput = source == kSourceBoth;
+                    // One loop alone, or every loop that isn't itself fed.
+                    const int only = source >= kSourceLoop1 ? source - kSourceLoop1 : -1;
                     for (int i = 0; i < kBlock; i++)
                     {
                         feedL[i] = withInput ? inL[i] : 0.0f;
@@ -2957,7 +2965,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                     }
                     for (int other = 0; other < kTracks; other++)
                     {
-                        if (other == index || fed[other])
+                        if (other == index || fed[other] || (only >= 0 && other != only))
                             continue;
                         for (int i = 0; i < kBlock; i++)
                         {
@@ -3051,7 +3059,13 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                             : (uint8_t)(t.tapeMeter - (t.tapeMeter >> 4) - (t.tapeMeter ? 1 : 0));
         }
 
-        const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f && t.lastR == 0.0f;
+        // A loop's own delay: forgotten in a block it isn't in a slot, and when the loop has
+        // gone quiet the loop runs on until its repeats have.
+        const bool delayed = has(kFxDelay);
+        if (!delayed)
+            t.delay.rest();
+        const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f &&
+                            t.lastR == 0.0f && !(delayed && t.delay.ringing());
         // Grains after the other effect still have to run out when the loop has gone quiet.
         if (silent && grainLate && !ringGrains)
             addGrains(index, grainMix, l, r);
@@ -3081,6 +3095,21 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                                    value(index, kColorNoiseDecay),
                                    value(index, kColorNoiseTone));
                     t.lofi.process(l, r);
+                    continue;
+                }
+                if (kind == kFxDelay)
+                {
+                    static constexpr float kBars[8] = { 0.0625f, 0.125f, 0.1875f, 0.25f,
+                                                        0.375f,  0.5f,   0.75f,   1.0f };
+                    const float bar = barFrames_ != 0
+                                        ? (float)barFrames_
+                                        : kSampleRate * 240.0f / (float)globals_[kTempo].load();
+                    t.delay.set(
+                      bar * kBars[params_[index][kDelayTime].load(std::memory_order_relaxed) & 7],
+                      value(index, kDelayFeedback),
+                      value(index, kDelayTone),
+                      value(index, kDelayMix));
+                    t.delay.process(l, r);
                     continue;
                 }
                 if (kind == kFxFold)

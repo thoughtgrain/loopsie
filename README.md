@@ -208,6 +208,7 @@ A slot holds one of eight effects:
 | **Tremolo** | Level moved in time with the bar | Depth, Rate (1 bar to 1/32), Shape (sine, gate, pluck, swell), Width |
 | **Chorus** | A swept delay line a side, with feedback | Mix, Rate, Depth, Model (Chorus, Ensemble, Flanger, Cross), Feedback (±), Time |
 | **Fold** | A wavefolder: what passes full scale turns back on itself | Fold, Bias, Tone, Mix |
+| **Delay** | The loop's own repeats, in time with the bar | Time (1/16 to 1 bar), Feedback, Tone, Mix |
 
 A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
@@ -260,6 +261,21 @@ It holds no audio, so it costs no memory: by `make cost` four loops with Fold go
 
 Of those 27 points, 22 are the four loops playing with no effect at all. Fold itself is about 1.2 % of a block a loop, which makes it the cheapest effect here: by the same measure Filter is about 2 % a loop, Drive 2.3 %, Chorus 3.2 %, Grain 5 % and the Resonator 7 %. A folded wave always reaches full scale, however quiet the loop was, so the output is scaled back towards half as Fold goes up. On a half-scale test tone the presets peak between 2 dB under and 1.5 dB over the dry tone.
 
+### Delay
+
+The Echo send goes to one echo all four loops share, and that one is the good one: stereo, smooth when its time moves. Delay is the other kind. It sits in a slot, so each loop can have its own time and feedback, and it comes before or after the loop's other effect: Delay into Fold distorts the repeats, Fold into Delay repeats the distortion.
+
+I made it as cheap as a delay gets, because four of them have to fit beside everything else:
+
+- **One line for both sides.** The repeats are mono and the loop's Pan places them. The dry loop stays stereo.
+- **Whole frames, no interpolation.** Time is one of eight divisions of the bar, so there's never a fraction of a frame to read. A new Time fades across one block from the old tap to the new instead of gliding, which would need the interpolation.
+- **One pole of Tone in the feedback**, so each repeat is darker than the last.
+- **Not modulatable on Time**, for the same reason. Feedback, Tone and Mix are.
+
+The line is 32,768 frames (0.74 s) of 16-bit, so 64 KB a loop, and it comes out of the loop memory, not the Tracker's 256 KB: all four cost about 1.5 s of recording time out of 190. A time longer than the line (1 bar below 81 bpm, say) is halved until it fits, which keeps it in time. Mix at 50 is the loop and its repeats alike; at 100 it's the repeats alone, which is what you want on a lane that follows another loop. A loop that's stopped runs on until its repeats have died away, and taking Delay out of the slot empties the line.
+
+Not run through `make cost` yet, so no load figure: by the arithmetic it's a read, a write and a one-pole a sample, less than Chorus.
+
 ### Presets
 
 Every effect has eight starting points, and eight more slots for your own. On an FX page, press the Effect column's key and:
@@ -294,7 +310,9 @@ A template changes knobs only. It leaves the audio, the loop points, Level and P
 
 ### A track that plays other loops
 
-The Tape page's **Source** knob says what a track plays while it has no loop of its own: **Loop** (nothing), **Input** (the line-in or radio), **Loops** (the other loops), or **Both**.
+The Tape page's **Source** knob says what a track plays while it has no loop of its own: **Loop** (nothing), **Input** (the line-in or radio), **Loops** (the other loops), **Both**, or **Loop 1** to **Loop 4**: one loop alone.
+
+**An effect lane.** Loop 1 to 4 make an empty lane a second (or third, or fourth) way of hearing one loop. Record into loop 1, set lanes 2, 3 and 4 to Loop 1, and put Delay at Mix 100 on one, Tremolo on another, a band-passed Filter into Grain on the third: three parallel effect chains off one recording, each with its own Level, Pan, sends, modulators and step locks. On the Loops page **Shift + a row's Play pad** does it in one press on an empty lane: each press moves on to the next loop that has something recorded, and after the last the lane is empty again. The lane reads **FX** and "of loop 1". Recording into the lane ends it, as it does any live lane, and Source goes back to mattering when the loop is cleared.
 
 Loops and Both are what make a track a bus. Set loop 4 to Loops, put Grain on it, and loops 1–3 are granulated together through one engine; turn their Level down and you hear them only through loop 4. The feed is taken after each loop's effects and before its Level, so the fader on the source doesn't change how hard it hits the bus, and a muted loop feeds nothing. A fed track never feeds another fed track, which is what keeps this from howling.
 

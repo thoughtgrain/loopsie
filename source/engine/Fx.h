@@ -210,6 +210,42 @@ class Echo
     uint32_t quiet_ = 0xFFFFFFFFu, tail_ = 0; // blocks since anything came in; blocks it rings for
 };
 
+// Delay: a loop's own repeats. As cheap as a delay gets, so four loops can each have one: a
+// single line for both sides (the loop's pan places it), whole frames with no interpolation,
+// one pole of tone in the feedback. The line is 64 KB of loop memory, not of the Tracker's RAM.
+class Delay
+{
+  public:
+    static constexpr uint32_t kFrames = 32768; // 0.74 s, a power of two
+    void init(int16_t* memory)                 // kFrames samples
+    {
+        line_ = memory;
+    }
+    // delayFrames: any length; one longer than the line is halved until it fits, which keeps
+    // it in time. feedback, tone and mix 0..1; mix 0.5 is the loop and its repeats alike.
+    void set(float delayFrames, float feedback, float tone, float mix);
+    void process(float* left, float* right);
+    // Whether repeats are still sounding: a loop that has stopped runs on until they're gone.
+    bool ringing() const { return tail_ > 0; }
+    // The delay isn't in a slot this block: what's in the line is forgotten, so it doesn't
+    // come back when the delay does. Nothing is cleared; the line just counts as empty.
+    void rest()
+    {
+        filled_ = 0;
+        tail_ = 0;
+        low_ = 0.0f;
+    }
+
+  private:
+    int16_t* line_ = nullptr;
+    uint32_t write_ = 0;
+    uint32_t filled_ = 0; // frames written since it was last empty, up to the whole line
+    uint32_t delay_ = 11025, want_ = 11025;
+    float feedback_ = 0.0f, toneCoef_ = 1.0f, dry_ = 1.0f, wet_ = 0.0f;
+    float low_ = 0.0f;
+    uint32_t tail_ = 0, tailBlocks_ = 0; // blocks the repeats still ring; how many a note gets
+};
+
 // Fold: a wavefolder. The loop is turned up and whatever passes full scale is folded back on
 // itself, so loud parts grow overtones where a clipper would flatten them. It holds no audio:
 // a few numbers a loop.

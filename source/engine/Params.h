@@ -27,6 +27,7 @@ enum Device : uint8_t
     kDevTrem,
     kDevChorus,
     kDevFold,
+    kDevDelay,
     kDeviceCount
 };
 
@@ -60,7 +61,7 @@ enum Param : uint8_t
     kSpaceSend,
     kTapeDirection, // Direction below: which way the loop runs against the bar clock
     kTapeLive,      // with no loop on it the track plays something else through its effects:
-                    // 1 the input, 2 the other loops, 3 both
+                    // 1 the input, 2 the other loops, 3 both, 4..7 loop 1..4 alone
     kModSend,       // into the shared modulation effect (chorus, flanger, phaser...)
     kRecordFrom,    // RecordFrom below: what a take or an overdub on this track records
     kFilterRing,    // 0 = the filter alone, 100 = the bank of tuned resonators alone
@@ -142,6 +143,12 @@ enum Param : uint8_t
     kFoldMix,
     // Grain: longer, gentler fades on every grain, so a cloud swells instead of ticking.
     kGrainSoften,
+    // Delay: a loop's own repeats, in one of its two slots. Cheap on purpose (the echo the
+    // loops share is the good one): one line, mono, a time in step with the bar.
+    kDelayTime, // 0..7: 1/16, 1/8, 3/16, 1/4, 3/8, 1/2, 3/4, 1 bar
+    kDelayFeedback,
+    kDelayTone,
+    kDelayMix, // 50 is the loop and its repeats alike; 100 is the repeats alone
     kParamCount
 };
 
@@ -190,6 +197,9 @@ inline bool modulatable(Param id)
         case kFoldAmount:
         case kFoldBias:
         case kFoldMix:
+        case kDelayFeedback:
+        case kDelayTone:
+        case kDelayMix:
         case kChorusRate:
         case kChorusDepth:
         case kChorusFeedback:
@@ -240,10 +250,11 @@ enum FxKind : uint8_t
     kFxTrem,
     kFxChorus,
     kFxFold,
+    kFxDelay,
     kFxKindCount
 };
 constexpr const char* kFxNames[kFxKindCount] = { "Off",   "Filter",  "Grain",  "Drive", "Resonator",
-                                                 "Lo-fi", "Tremolo", "Chorus", "Fold" };
+                                                 "Lo-fi", "Tremolo", "Chorus", "Fold",  "Delay" };
 
 // What a track records. Stored in project files: add at the end.
 enum RecordFrom : uint8_t
@@ -303,7 +314,7 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Pan", kDevMix, 50, 100 },
     { "Space", kDevMix, 0, 100 },
     { "Direction", kDevTape, 0, 3 },
-    { "Source", kDevTape, 0, 3 },
+    { "Source", kDevTape, 0, 7 },
     { "Mod", kDevMix, 0, 100 },
     { "Rec from", kDevTape, 0, 2 },
     { "Ring", kDevFilter2, 0, 100 },
@@ -371,7 +382,15 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Tone", kDevFold, 100, 100 },
     { "Mix", kDevFold, 100, 100 },
     { "Soften", kDevGrain2, 0, 100 },
+    { "Time", kDevDelay, 3, 7 },
+    { "Feedback", kDevDelay, 40, 100 },
+    { "Tone", kDevDelay, 60, 100 },
+    { "Mix", kDevDelay, 50, 100 },
 };
+
+// What a track with no loop plays through its effects (kTapeLive). From kSourceLoop1 on it's
+// one loop alone, which is what makes a lane an effect lane of that loop.
+constexpr int kSourceLoops = 2, kSourceBoth = 3, kSourceLoop1 = 4;
 
 // Loop points: where along a loop of `length` frames a point's two knobs put it.
 constexpr uint32_t kTrimUnits = 192 * 200;
@@ -390,7 +409,7 @@ constexpr uint32_t kTrimMinFrames = 512;
 constexpr const char* kDeviceNames[kDeviceCount] = { "Tape",    "Grain",  "Filter", "Drive",
                                                      "Echo",    "Motion", "Mix",    "Resonator",
                                                      "Grain 2", "Off",    "Lo-fi",  "Tremolo",
-                                                     "Chorus",  "Fold" };
+                                                     "Chorus",  "Fold",   "Delay" };
 
 // All the grains there are, shared by the four loops: each loop's Grains knob is its share.
 constexpr int kGrainPool = 64;

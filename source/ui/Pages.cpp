@@ -548,7 +548,8 @@ void HomePage::draw(Ui& ui)
         g.text(kFontRegular14,
                40,
                y + 12,
-               live ? (muted ? "Muted" : "Live") : stateWord(state, view.closing.load(), muted));
+               live ? (muted ? "Muted" : (ui.params[i][kTapeLive] >= kSourceLoops ? "FX" : "Live"))
+                    : stateWord(state, view.closing.load(), muted));
 
         if (view.armed.load() == 2)
         {
@@ -565,8 +566,10 @@ void HomePage::draw(Ui& ui)
         }
         else if (live)
         {
-            static const char* const kFrom[] = { "input", "input", "loops", "in + loops" };
-            snprintf(text, sizeof(text), "%s", kFrom[ui.params[i][kTapeLive] & 3]);
+            static const char* const kFrom[] = { "input",      "input",     "loops",
+                                                 "in + loops", "of loop 1", "of loop 2",
+                                                 "of loop 3",  "of loop 4" };
+            snprintf(text, sizeof(text), "%s", kFrom[ui.params[i][kTapeLive] & 7]);
         }
         else if (length == 0)
             text[0] = 0;
@@ -606,9 +609,10 @@ void HomePage::draw(Ui& ui)
 
         // (Its two effects by name, in order, lit when they're doing something; then a
         // mark for a tape that's been changed and one for modulators.)
-        static const char* const kShort[kFxKindCount] = { "-",    "Filt", "Grain", "Drive", "Reso",
-                                                          "Lofi", "Trem", "Chor",  "Fold" };
-        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3, 3 };
+        static const char* const kShort[kFxKindCount] = {
+            "-", "Filt", "Grain", "Drive", "Reso", "Lofi", "Trem", "Chor", "Fold", "Delay"
+        };
+        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3, 3, 3 };
         bool active[6];
         chainActivity(ui.params[i], active);
         int at = 16;
@@ -871,9 +875,9 @@ void ChainPage::followFx(Ui& ui)
 
 Device ChainPage::fxDevice(uint8_t kind)
 {
-    static constexpr Device kOf[kFxKindCount] = { kDevNone,  kDevFilter,  kDevGrain,
-                                                  kDevColor, kDevFilter2, kDevLofi,
-                                                  kDevTrem,  kDevChorus,  kDevFold };
+    static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter, kDevGrain, kDevColor,
+                                                  kDevFilter2, kDevLofi,   kDevTrem,  kDevChorus,
+                                                  kDevFold,    kDevDelay };
     return kOf[kind % kFxKindCount];
 }
 
@@ -1505,7 +1509,8 @@ void ChainPage::draw(Ui& ui)
         const int x = c * 100, value = ui.params[ui.track][id], max = kParams[id].max;
         // A knob that picks from names is a list however many names there are; one too long
         // for the page scrolls to keep what's chosen in sight.
-        const bool choice = max <= 8 || id == kMotionTarget || id == kMotionTarget2;
+        const bool choice = max <= 8 || id == kMotionTarget || id == kMotionTarget2 ||
+                            id == kFx1Type || id == kFx2Type;
         if (!choice)
         {
             bar(g,
@@ -1617,6 +1622,8 @@ void ChainPage::draw(Ui& ui)
             drawRing(ui, y, tall);
         else if (kind_ == kFxChorus)
             drawChorus(ui, y, tall);
+        else if (kind_ == kFxDelay)
+            drawDelay(ui, y, tall);
         else if (kind_ == kFxOff)
         {
             // Nothing in the slot: the loop as it goes through, untouched.
@@ -1687,7 +1694,8 @@ void ChainPage::draw(Ui& ui)
                  "%d %s",
                  t + 1,
                  gone ? "Off"
-                      : (live ? "Live" : stateWord(state, view.closing.load(), view.muted.load())));
+                      : (live ? (ui.params[t][kTapeLive] >= kSourceLoops ? "FX" : "Live")
+                              : stateWord(state, view.closing.load(), view.muted.load())));
         g.colour(gone ? colour::kDim
                       : (red ? colour::kRed : (t == ui.track ? colour::kWhite : colour::kText)));
         g.text(kFontLight17, 713, y + 3, text);
@@ -2073,6 +2081,7 @@ void ChainPage::drawRoute(Ui& ui, int top, int height)
             case kFxTrem: return kDevTrem;
             case kFxChorus: return kDevChorus;
             case kFxFold: return kDevFold;
+            case kFxDelay: return kDevDelay;
             default: return kDevNone;
         }
     };
@@ -2265,6 +2274,49 @@ void ChainPage::drawRing(Ui& ui, int top, int height)
 
 // The chorus's voices: how far behind the loop each one is as its sweep goes round. Depth is
 // how far they swing, Rate how often, Time where they sit.
+// The delay as what it does to one hit: the hit, then its repeats along a bar, each as tall as
+// it's loud and greyer as Tone takes its top away.
+void ChainPage::drawDelay(Ui& ui, int top, int height)
+{
+    static constexpr float kBars[8] = {
+        0.0625f, 0.125f, 0.1875f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f
+    };
+    Gfx& g = *ui.gfx;
+    constexpr int kEdge = 8, kWide = 684;
+    g.colour(colour::kPanel);
+    g.rect(kEdge, top, kWide, height);
+    const uint8_t* p = ui.params[ui.track];
+    const float mix = (float)p[kDelayMix] * 0.01f;
+    const float dry = mix <= 0.5f ? 1.0f : 2.0f - 2.0f * mix, wet = mix >= 0.5f ? 1.0f : 2.0f * mix;
+    const float feedback = (float)p[kDelayFeedback] * 0.0095f;
+    const bool dark = p[kDelayTone] < 50;
+    // The picture is two bars wide, with a tick at each quarter.
+    const int reach = height - 28, floor = top + height - 8, left = kEdge + 16, wide = kWide - 32;
+    g.colour(colour::kDim);
+    g.rect(kEdge, floor, kWide, 1);
+    for (int q = 0; q <= 8; q++)
+        g.rect(left + q * wide / 8, floor, 1, q % 4 == 0 ? 6 : 3);
+    const float step = kBars[p[kDelayTime] & 7] * 0.5f * (float)wide;
+    float loud = wet;
+    for (int n = 0; n < 40; n++)
+    {
+        const int x = left + (int)((float)n * step);
+        const float level = n == 0 ? dry : loud;
+        if (n > 0)
+            loud *= feedback;
+        if (x > left + wide)
+            break;
+        const int tall = (int)(level * (float)reach);
+        if (tall < 2)
+            continue;
+        g.colour(n == 0 ? colour::kWhite : (dark && n > 2 ? colour::kMid : colour::kText));
+        g.rect(x, floor - tall, n == 0 ? 5 : 4, tall);
+    }
+    g.colour(colour::kLabel);
+    g.text(
+      kFontRegular12, kEdge + kWide - 8, top + 4, "one hit and its repeats, over two bars", kRight);
+}
+
 void ChainPage::drawChorus(Ui& ui, int top, int height)
 {
     static const uint8_t kVoices[4] = { 2, 3, 1, 2 };

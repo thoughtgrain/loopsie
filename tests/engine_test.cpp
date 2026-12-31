@@ -367,6 +367,7 @@ void fxFor(R& rig, int track, int param)
                      : d == kDevTrem    ? kFxTrem
                      : d == kDevChorus  ? kFxChorus
                      : d == kDevFold    ? kFxFold
+                     : d == kDevDelay   ? kFxDelay
                                         : -1;
     if (kind >= 0)
         rig.press(Engine::kSetParam, track, kFx1Type, kind);
@@ -389,7 +390,8 @@ void testEachEffectDoesSomething()
                            { "space", kSpaceSend, 80 },      { "compress", kColorCompress, 80 },
                            { "noise", kColorNoise, 80 },     { "pan", kPan, 0 },
                            { "tremolo", kTremDepth, 100 },   { "chorus", kChorusMix, 50 },
-                           { "fold", kFoldAmount, 60 },      { "fold bias", kFoldBias, 60 } };
+                           { "fold", kFoldAmount, 60 },      { "fold bias", kFoldBias, 60 },
+                           { "delay", kDelayMix, 100 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {
@@ -1703,6 +1705,145 @@ void testChanceChainsAndBounce()
     CHECK(rig.state(1) == TrackState::kPlaying);
 }
 
+void testDelayAndEffectLanes()
+{
+    printf("a loop's own delay, and a lane that follows one loop\n");
+    // The delay alone: one click in, and its repeats come back the delay apart, each quieter
+    // by the feedback, with nothing in between.
+    {
+        std::vector<int16_t> line(Delay::kFrames, 0);
+        Delay delay;
+        delay.init(line.data());
+        const int apart = 1024; // eight blocks
+        std::vector<float> out;
+        for (int b = 0; b < 40; b++)
+        {
+            float l[kBlock] = {}, r[kBlock] = {};
+            if (b == 0)
+                l[0] = r[0] = 0.5f;
+            delay.set((float)apart, 0.5f, 1.0f, 1.0f); // the repeats alone
+            delay.process(l, r);
+            out.insert(out.end(), l, l + kBlock);
+        }
+        const float first = out[apart], second = out[2 * apart], third = out[3 * apart];
+        CHECK(first > 0.4f && first < 0.51f);
+        CHECK(second > first * 0.45f && second < first * 0.5f); // feedback 0.5 * 0.95
+        CHECK(third > second * 0.45f && third < second * 0.5f);
+        float between = 0.0f;
+        for (int i = 1; i < 4 * apart; i++)
+        {
+            if (i % apart != 0)
+                between = fabsf(out[i]) > between ? fabsf(out[i]) : between;
+        }
+        CHECK(out[0] == 0.0f && between < 0.001f);
+        CHECK(delay.ringing());
+        // Taken out of its slot, what it held is gone: back in, it starts from silence.
+        delay.rest();
+        CHECK(!delay.ringing());
+        float most = 0.0f;
+        for (int b = 0; b < 40; b++)
+        {
+            float l[kBlock] = {}, r[kBlock] = {};
+            delay.process(l, r);
+            for (int i = 0; i < kBlock; i++)
+                most = fabsf(l[i]) > most ? fabsf(l[i]) : most;
+        }
+        CHECK(most == 0.0f);
+        // A time longer than the line is halved until it fits: three times the line becomes
+        // three quarters of it.
+        float l[kBlock] = {}, r[kBlock] = {};
+        l[0] = r[0] = 0.5f;
+        delay.set((float)Delay::kFrames * 3.0f, 0.0f, 1.0f, 1.0f);
+        delay.process(l, r);
+        int heard = -1;
+        for (int b = 1; b < 300 && heard < 0; b++)
+        {
+            float l2[kBlock] = {}, r2[kBlock] = {};
+            delay.process(l2, r2);
+            for (int i = 0; i < kBlock && heard < 0; i++)
+            {
+                if (l2[i] > 0.2f)
+                    heard = b * kBlock + i;
+            }
+        }
+        CHECK(heard == (int)(Delay::kFrames * 3 / 4));
+    }
+
+    // In the engine: a loop that stops keeps sounding until its repeats have gone, then is silent.
+    {
+        Rig rig;
+        rig.hz = 330.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        rig.press(Engine::kRecord, 0);
+        rig.run(40);
+        rig.hz = 0.0;
+        rig.press(Engine::kSetParam, 0, kFx1Type, kFxDelay);
+        rig.press(Engine::kSetParam, 0, kFx2Type, kFxOff);
+        rig.press(Engine::kSetParam, 0, kDelayFeedback, 30);
+        rig.press(Engine::kSetParam, 0, kDelayTime, 0);
+        rig.run(400);
+        rig.press(Engine::kPlayStop, 0);
+        rig.run(12); // the loop's own fade
+        rig.keep = true;
+        rig.run(30);
+        const double tail = rmsOf(rig.out);
+        rig.out.clear();
+        rig.run(1500);
+        rig.out.clear();
+        rig.run(30);
+        const double after = rmsOf(rig.out);
+        printf("  stopped: repeats at %.1f, then %.1f\n", tail, after);
+        CHECK(tail > 20.0 && after == 0.0);
+    }
+
+    // A lane that follows loop 1 plays loop 1 through itself and nothing of loop 2.
+    {
+        auto lane = [](int source, bool muteOne, bool muteTwo)
+        {
+            Rig rig;
+            rig.amplitude = 3000.0;
+            rig.hz = 220.0;
+            rig.press(Engine::kRecord, 0);
+            rig.run(345);
+            rig.press(Engine::kRecord, 0);
+            rig.run(40);
+            rig.hz = 550.0;
+            rig.press(Engine::kRecord, 1);
+            rig.run(345);
+            rig.press(Engine::kRecord, 1);
+            rig.run(40);
+            rig.hz = 0.0;
+            // Heard only through lane 3: the loops' own faders are down.
+            rig.press(Engine::kSetParam, 0, kLevel, 0);
+            rig.press(Engine::kSetParam, 1, kLevel, 0);
+            rig.press(Engine::kSetParam, 2, kTapeLive, source);
+            if (muteOne)
+                rig.press(Engine::kMute, 0);
+            if (muteTwo)
+                rig.press(Engine::kMute, 1);
+            rig.run(400);
+            rig.keep = true;
+            rig.run(300);
+            return rmsOf(rig.out);
+        };
+        const double both = lane(kSourceLoops, false, false);
+        const double one = lane(kSourceLoop1, false, false);
+        const double oneWithoutTwo = lane(kSourceLoop1, false, true);
+        const double oneMuted = lane(kSourceLoop1, true, false);
+        const double two = lane(kSourceLoop1 + 1, false, false);
+        const double itself = lane(kSourceLoop1 + 2, false, false);
+        printf("  lane 3 fed by: both %.1f, loop 1 %.1f, loop 2 %.1f, itself %.1f\n",
+               both,
+               one,
+               two,
+               itself);
+        CHECK(one > 100.0 && two > 100.0 && both > one && both > two);
+        CHECK(one == oneWithoutTwo); // loop 2 has no part in it
+        CHECK(oneMuted == 0.0 && itself == 0.0);
+    }
+}
+
 void testClouds()
 {
     printf("clouds: Mutable Instruments' granular processor as the Mod send's effect\n");
@@ -2916,6 +3057,7 @@ int main()
     testPatterns();
     testRecLocks();
     testChanceChainsAndBounce();
+    testDelayAndEffectLanes();
     testGrainPin();
     testColor();
     testEchoAndMotion();

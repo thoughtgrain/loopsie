@@ -652,7 +652,9 @@ void FocusPage::draw(Ui& ui)
     g.text(kFontBold17,
            x0 + 28,
            kBodyTop + 6,
-           muted && !red ? "Muted" : (live ? "Live" : kStates[(int)state]));
+           muted && !red ? "Muted"
+                         : (live ? (ui.params[ui.track][kTapeLive] >= kSourceLoops ? "FX" : "Live")
+                                 : kStates[(int)state]));
     const uint32_t bar = ui.engine->view().barFrames.load();
     if (length > 0)
     {

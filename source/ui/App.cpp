@@ -776,6 +776,37 @@ void App::bounce(int track)
     }
 }
 
+// An empty lane as an effect lane: it plays one loop through its own two effects, level, pan
+// and sends. The same thing as Source on its Tape page, in one press. Each press moves on to
+// the next loop that has something recorded, and after the last, back to an ordinary empty
+// lane. (Not "the selected loop": pressing a pad of the row selects that row.)
+void App::follow(int track)
+{
+    const int now = ui_.params[track][kTapeLive] >= kSourceLoop1
+                      ? ui_.params[track][kTapeLive] - kSourceLoop1
+                      : -1;
+    int next = -1;
+    bool any = false;
+    for (int t = 0; t < ui_.trackCount(); t++)
+    {
+        if (t == track || engine_.track(t).length.load() == 0)
+            continue;
+        any = true;
+        if (t > now && next < 0)
+            next = t;
+    }
+    char text[56];
+    if (!any)
+        snprintf(text, sizeof(text), "Record a loop for it to follow first");
+    else if (next < 0)
+        snprintf(text, sizeof(text), "Loop %d follows nothing", track + 1);
+    else
+        snprintf(text, sizeof(text), "Loop %d: loop %d through its effects", track + 1, next + 1);
+    if (any)
+        ui_.setParam(track, kTapeLive, next < 0 ? 0 : kSourceLoop1 + next);
+    ui_.say(text);
+}
+
 void App::handlePad(int pad, bool down)
 {
     const int track = pad / kPadColumns, column = pad % kPadColumns;
@@ -862,7 +893,9 @@ void App::handlePad(int pad, bool down)
                 home_.recordPressed(ui_, track);
             break;
         case 1:
-            if (view.length.load() == 0)
+            if (ui_.shift && view.state.load() == TrackState::kEmpty)
+                follow(track);
+            else if (view.length.load() == 0)
                 ui_.say("Nothing recorded on this loop yet");
             else
                 engine_.post(Engine::kPlayStop, (uint8_t)track);
@@ -1105,7 +1138,9 @@ void App::drawPadLegend()
             // left four for itself, a bounce where it's Rec on an empty loop.)
             const bool empty = engine_.track(row).state.load() == TrackState::kEmpty;
             const char* first = patternHeld_ ? "" : (own ? "Mute" : (empty ? "Bounce" : ""));
-            const char* more = c < 4 ? (c == 0 ? first : "") : (has[1] ? names[1][c - 4] : "");
+            const char* second = !patternHeld_ && !own && empty ? "Follow" : "";
+            const char* more =
+              c < 4 ? (c == 0 ? first : (c == 1 ? second : "")) : (has[1] ? names[1][c - 4] : "");
             const bool lit =
               c >= 4 ? level[row][c - 4] == led::kBright : own && leftLevel[row][c] == led::kBright;
             const bool blank = word[0] == 0 && more[0] == 0;
