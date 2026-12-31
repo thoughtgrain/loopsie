@@ -28,8 +28,18 @@ struct SeedSettings
     uint8_t root = 0;     // 0 C .. 11 B
     uint8_t bars = 2;     // 1, 2 or 4
     uint8_t kit = 0;      // what the drums are modelled on: kSeedKitNames
+    uint8_t synth = 0;    // what plays the notes: kSeedSynthNames
 };
 
+constexpr int kSeedSynthCount = 4;
+enum SeedSynthKind : uint8_t
+{
+    kSynthModular,
+    kSynthBass,
+    kSynthAnalog,
+    kSynthBell
+};
+extern const char* const kSeedSynthNames[kSeedSynthCount];
 constexpr int kSeedKitCount = 5;
 enum SeedKit : uint8_t
 {
@@ -83,6 +93,8 @@ class SeedSynth
     uint32_t position() const { return at_; }
     // One drum of one kit by itself, mono on both sides: what the test measures.
     void audition(int kit, int drum, float some, float other, int16_t* out, uint32_t frames);
+    // And one note of one synth, the same way.
+    void auditionNote(int synth, int note, int16_t* out, uint32_t frames);
 
   private:
     struct Recipe;
@@ -98,11 +110,14 @@ class SeedSynth
         uint32_t hiss = 1;
         bool bright = false; // the filter's top, not its middle
         bool metal = false;  // square waves in place of noise
+        bool saw = false;    // two saws through the filter in place of the sine
+        float cut = 0.0f, cutDecay = 0.0f; // how far the filter is open above tune, closing
         float metalPhase[6] = {}, metalStep[6] = {};
         float left = 1.0f, right = 1.0f;
     };
 
     static void recipe(Recipe&, int kit, int drum, float some, float other);
+    static void tone(Recipe&, int synth, int root, int note, bool low, uint32_t pick);
     static void strike(Voice&, const Recipe&, float level, uint32_t hiss);
     void fire(int lane, const Hit& hit, int repeat);
     void tick();

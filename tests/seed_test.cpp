@@ -296,6 +296,78 @@ int main(int argc, char** argv)
         CHECK(loop(a) != loop(b));
     }
 
+    printf("the synths, one note at a time\n");
+    {
+        // The same note (the C two octaves up) on each, measured the way the drums are.
+        float ms[kSeedSynthCount], rate[kSeedSynthCount], pitch[kSeedSynthCount];
+        for (int synth = 0; synth < kSeedSynthCount; synth++)
+        {
+            const uint32_t frames = 88200;
+            std::vector<int16_t> out(frames * 2);
+            SeedSynth one;
+            one.auditionNote(synth, 24, out.data(), frames);
+            int peak = 0;
+            uint32_t last = 0;
+            for (uint32_t i = 0; i < frames; i++)
+                peak = abs(out[i * 2]) > peak ? abs(out[i * 2]) : peak;
+            for (uint32_t i = 0; i < frames; i++)
+                if (abs(out[i * 2]) * 100 >= peak)
+                    last = i;
+            int all = 0, ups = 0;
+            uint32_t first = 0, final = 0;
+            for (uint32_t i = 1; i < last; i++)
+            {
+                all += (out[i * 2 - 2] < 0) != (out[i * 2] < 0);
+                if (i > last / 2 && out[i * 2 - 2] < 0 && out[i * 2] >= 0)
+                {
+                    if (ups++ == 0)
+                        first = i;
+                    final = i;
+                }
+            }
+            ms[synth] = (float)last / 44.1f;
+            rate[synth] = (float)all * 44100.0f / (float)last;
+            pitch[synth] = ups > 1 ? (float)(ups - 1) * 44100.0f / (float)(final - first) : 0.0f;
+            printf(
+              "  %-8s peak %5d, %4.0f ms to a hundredth, ends at %6.1f Hz, %5.0f crossings/s\n",
+              kSeedSynthNames[synth],
+              peak,
+              ms[synth],
+              pitch[synth],
+              rate[synth]);
+            CHECK(peak > 4000 && peak <= 30000);
+        }
+        // Bass brings the note down to the octave from C2; the others leave it at C4.
+        CHECK(pitch[kSynthBass] > 64.0f && pitch[kSynthBass] < 67.0f);
+        CHECK(pitch[kSynthAnalog] > 255.0f && pitch[kSynthAnalog] < 268.0f);
+        CHECK(pitch[kSynthBell] > 255.0f && pitch[kSynthBell] < 268.0f);
+        CHECK(ms[kSynthBell] > ms[kSynthModular] * 1.5f);
+        // A synth changes the instrument and not the notes, and all four are different.
+        SeedSettings base;
+        base.idea = 77;
+        base.lean = 100;
+        std::vector<int16_t> seen[kSeedSynthCount];
+        for (int synth = 0; synth < kSeedSynthCount; synth++)
+        {
+            SeedSettings s = base;
+            s.synth = (uint8_t)synth;
+            for (int step = 0; step < 32; step++)
+                CHECK(SeedSynth::hit(s, 1, step).note == SeedSynth::hit(base, 1, step).note);
+            seen[synth] = loop(s);
+            for (int before = 0; before < synth; before++)
+                CHECK(seen[synth] != seen[before]);
+            // And four voices of it at once stay under the ceiling.
+            std::vector<int16_t> out(88200 * 2);
+            SeedSynth all;
+            all.begin(s, 44100);
+            all.render(out.data(), 88200);
+            int clipped = 0;
+            for (int16_t v : out)
+                clipped += v >= 32700 || v <= -32700;
+            CHECK(clipped == 0);
+        }
+    }
+
     printf("seed: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

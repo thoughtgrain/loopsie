@@ -266,6 +266,10 @@ bool SeedPage::key(Ui& ui, int index, bool down)
     }
     switch (index)
     {
+        case kKit:
+            // Kit and synth share a key the same way as scale and root, below.
+            onSynth_ = dial_ == kKit ? !onSynth_ : false;
+            break;
         case kScale:
             // Scale and root share a key, there being eight keys and nine things to set:
             // a second press moves the encoder from one to the other.
@@ -300,8 +304,12 @@ bool SeedPage::encoder(Ui& ui, int delta)
             settings_.density = (uint8_t)clampInt(settings_.density + delta, 0, 100);
             break;
         case kKit:
-            settings_.kit =
-              (uint8_t)clampInt(settings_.kit + (delta > 0 ? 1 : -1), 0, kSeedKitCount - 1);
+            if (onSynth_)
+                settings_.synth =
+                  (uint8_t)clampInt(settings_.synth + (delta > 0 ? 1 : -1), 0, kSeedSynthCount - 1);
+            else
+                settings_.kit =
+                  (uint8_t)clampInt(settings_.kit + (delta > 0 ? 1 : -1), 0, kSeedKitCount - 1);
             break;
         case kScale:
             if (root_)
@@ -372,7 +380,7 @@ void SeedPage::draw(Ui& ui)
             g.rect(x, kDrumsTop + kDrumRow * 4 - 4, 1, 4);
     }
     g.colour(colour::kLabel);
-    g.text(kFontRegular12, 24, kNotesTop + 2, "Synth");
+    g.text(kFontRegular12, 24, kNotesTop + 2, kSeedSynthNames[settings_.synth % kSeedSynthCount]);
     // (The kit's own names for its four drums, the kick at the bottom.)
     for (int row = 0; row < 4; row++)
         g.text(kFontRegular12,
@@ -467,7 +475,7 @@ void SeedPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     copyLabel(text[kLean], "Lean");
     copyLabel(text[kDensity], "Density");
-    copyLabel(text[kKit], "Kit");
+    copyLabel(text[kKit], onSynth_ ? "Synth" : "Kit");
     copyLabel(text[kScale], root_ ? "Root" : "Scale");
     copyLabel(text[kBars], "Length");
     copyLabel(text[kInto], "Into");
@@ -486,7 +494,9 @@ bool SeedPage::values(Ui& ui, char value[8][14])
     else
         snprintf(value[kLean], 14, "%d%% synth", settings_.lean);
     snprintf(value[kDensity], 14, "%d", settings_.density);
-    copyLabel(value[kKit], kSeedKitNames[settings_.kit % kSeedKitCount]);
+    copyLabel(value[kKit],
+              onSynth_ ? kSeedSynthNames[settings_.synth % kSeedSynthCount]
+                       : kSeedKitNames[settings_.kit % kSeedKitCount]);
     snprintf(value[kScale],
              14,
              "%s %s",

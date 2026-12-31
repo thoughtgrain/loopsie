@@ -76,6 +76,7 @@ class SeedPage final : public Page
     bool playing_ = false;
     bool held_ = false;    // a slice the preview had no room for yet
     bool pending_ = false; // a dial has moved since the idea was last started
+    bool onSynth_ = false; // the Kit key's encoder is on the synth
     bool root_ = false;    // the Scale key's encoder is on the root
     bool armed_ = false;   // asked once to replace a loop
     uint32_t pendingMs_ = 0, armedMs_ = 0;

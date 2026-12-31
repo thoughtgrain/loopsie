@@ -4,6 +4,7 @@
 
 namespace looper
 {
+const char* const kSeedSynthNames[kSeedSynthCount] = { "Modular", "Bass", "Analog", "Bell" };
 const char* const kSeedKitNames[kSeedKitCount] = { "Modular", "808", "909", "606", "CR-78" };
 // The four drums of each kit, in the order of SeedSynth::Drum.
 const char* const kSeedDrumNames[kSeedKitCount][4] = {
@@ -174,6 +175,7 @@ void SeedSynth::begin(const SeedSettings& settings, uint32_t barFrames)
 {
     settings_ = settings;
     settings_.kit = (uint8_t)(settings_.kit % kSeedKitCount);
+    settings_.synth = (uint8_t)(settings_.synth % kSeedSynthCount);
     solo_ = false;
     if (settings_.bars != 1 && settings_.bars != 2 && settings_.bars != 4)
         settings_.bars = 2;
@@ -209,6 +211,9 @@ struct SeedSynth::Recipe
     float damp = 0.7f;
     bool bright = false;
     const float* metal = nullptr; // six square waves in place of noise, at these pitches
+    bool saw = false;             // two saws a little apart through the filter, not the sine...
+    float cut = 0.0f;             // ...which starts this far open above tune and closes
+    float cutTime = 0.1f;
 };
 
 namespace
@@ -454,6 +459,9 @@ void SeedSynth::strike(Voice& v, const Recipe& r, float level, uint32_t hiss)
     v.damp = r.damp;
     v.bright = r.bright;
     v.metal = r.metal != nullptr;
+    v.saw = r.saw;
+    v.cut = r.cut;
+    v.cutDecay = r.saw ? decayOver(r.cutTime) : 0.0f;
     for (int n = 0; n < 6; n++)
     {
         v.metalPhase[n] = 0.0f;
@@ -472,6 +480,68 @@ void SeedSynth::strike(Voice& v, const Recipe& r, float level, uint32_t hiss)
     v.active = true;
 }
 
+// What plays a note. The notes themselves are the idea's; this is only the instrument.
+void SeedSynth::tone(Recipe& r, int synth, int root, int note, bool low, uint32_t pick)
+{
+    const float some = (float)(pick & 0xFFFF) * (1.0f / 65536.0f);
+    const float other = (float)(pick >> 16) * (1.0f / 65536.0f);
+    // C1, and up from there by the root and the note.
+    r.hz = 32.703f * powf(2.0f, (float)(root + 12 + note) * (1.0f / 12.0f));
+    // Short and plucked for the most part, with the odd one left to ring; the low voice
+    // rings longer than the high ones.
+    r.time = (some < 0.75f ? 0.07f + 0.25f * some : 0.35f + 0.6f * some) * (low ? 1.6f : 1.0f);
+    switch (synth)
+    {
+        case kSynthBass:
+            // Every note brought down into the one octave from C2, round, with a little
+            // growl at the front. Four voices of it is a bassline with echoes of itself.
+            r.hz = 65.406f * powf(2.0f, (float)(root + ((note % 12) + 12) % 12) * (1.0f / 12.0f));
+            r.ratio = 1.0f;
+            r.bend = 0.12f + 0.1f * other;
+            r.bendTime = 0.08f;
+            r.sweep = 0.5f;
+            r.sweepTime = 0.006f;
+            r.time = 0.2f + 0.35f * some;
+            r.level = 0.72f;
+            break;
+        case kSynthAnalog:
+        {
+            // Two saws a few cents apart into a lowpass that opens on each note and
+            // closes: the oldest synth patch there is. The saws aren't band-limited, so
+            // the highest notes carry some aliasing under the filter.
+            r.saw = true;
+            r.ratio = 1.006f;
+            float tune = r.hz * (6.2832f * 1.5f / kRate);
+            r.tune = tune > 0.5f ? 0.5f : tune;
+            r.cut = 0.25f + 0.45f * other;
+            r.cutTime = 0.06f + 0.2f * some;
+            r.damp = 0.45f;
+            r.level = 0.6f;
+            break;
+        }
+        case kSynthBell:
+        {
+            // FM at ratios that aren't whole numbers, left to ring.
+            static const float kRatios[4] = { 3.5f, 1.41f, 2.76f, 5.4f };
+            r.ratio = kRatios[(pick >> 4) % 4];
+            r.bend = 0.18f + 0.2f * other;
+            r.bendTime = 0.5f;
+            r.time = 0.5f + 0.7f * some;
+            r.level = 0.42f;
+            break;
+        }
+        default:
+        {
+            static const float kRatios[6] = { 1.0f, 2.0f, 3.0f, 0.5f, 1.5f, 3.5f };
+            r.ratio = kRatios[(pick >> 4) % 6];
+            r.bend = other < 0.35f ? 0.0f : 0.35f * other;
+            r.bendTime = 0.04f + 0.2f * some;
+            r.level = 0.62f;
+            break;
+        }
+    }
+}
+
 void SeedSynth::fire(int lane, const Hit& h, int repeat)
 {
     Voice& v = voices_[lane];
@@ -487,17 +557,7 @@ void SeedSynth::fire(int lane, const Hit& h, int repeat)
     Recipe r;
     if (h.tone)
     {
-        // C1, and up from there by the root and the note.
-        r.hz = 32.703f * powf(2.0f, (float)(settings_.root + 12 + h.note) * (1.0f / 12.0f));
-        // Short and plucked for the most part, with the odd one left to ring; the low voice
-        // rings longer than the high ones.
-        r.time =
-          (some < 0.75f ? 0.07f + 0.25f * some : 0.35f + 0.6f * some) * (lane == 0 ? 1.6f : 1.0f);
-        static const float kRatios[6] = { 1.0f, 2.0f, 3.0f, 0.5f, 1.5f, 3.5f };
-        r.ratio = kRatios[(pick >> 4) % 6];
-        r.bend = other < 0.35f ? 0.0f : 0.35f * other;
-        r.bendTime = 0.04f + 0.2f * some;
-        r.level = 0.62f;
+        tone(r, settings_.synth, settings_.root, h.note, lane == 0, pick);
     }
     else
     {
@@ -519,6 +579,19 @@ void SeedSynth::audition(int kit, int drum, float some, float other, int16_t* ou
     solo_ = true;
     Recipe r;
     recipe(r, kit, drum, some, other);
+    strike(voices_[0], r, 0.8f, 12345u);
+    voices_[0].left = voices_[0].right = 1.0f;
+    render(out, frames);
+    solo_ = false;
+}
+
+void SeedSynth::auditionNote(int synth, int note, int16_t* out, uint32_t frames)
+{
+    SeedSettings s;
+    begin(s, frames);
+    solo_ = true;
+    Recipe r;
+    tone(r, synth, 0, note, false, 0x40001000u);
     strike(voices_[0], r, 0.8f, 12345u);
     voices_[0].left = voices_[0].right = 1.0f;
     render(out, frames);
@@ -587,7 +660,20 @@ void SeedSynth::render(int16_t* out, uint32_t frames)
                     if (v.phase >= 1.0f)
                         v.phase -= 1.0f;
                     float bend = 0.0f, beside = 0.0f;
-                    if (v.index > 0.001f || v.second != 0.0f)
+                    if (v.saw)
+                    {
+                        v.modPhase += step * v.modRatio;
+                        if (v.modPhase >= 1.0f)
+                            v.modPhase -= 1.0f;
+                        const float saws = v.phase + v.modPhase - 1.0f;
+                        const float f = v.tune + v.cut;
+                        v.cut *= v.cutDecay;
+                        v.low += f * v.band;
+                        v.band += f * (saws - v.low - v.damp * v.band);
+                        s = v.low * v.amp;
+                        v.amp *= v.ampDecay;
+                    }
+                    else if (v.index > 0.001f || v.second != 0.0f)
                     {
                         v.modPhase += step * v.modRatio;
                         if (v.modPhase >= 1.0f)
@@ -597,8 +683,11 @@ void SeedSynth::render(int16_t* out, uint32_t frames)
                         beside = v.second * second;
                         v.index *= v.indexDecay;
                     }
-                    s = (sine(v.phase + bend) + beside) * v.amp;
-                    v.amp *= v.ampDecay;
+                    if (!v.saw)
+                    {
+                        s = (sine(v.phase + bend) + beside) * v.amp;
+                        v.amp *= v.ampDecay;
+                    }
                 }
                 if (v.hissAmp > 0.0f)
                 {
