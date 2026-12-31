@@ -10,7 +10,7 @@ namespace looper
 {
 namespace
 {
-constexpr char kFolder[] = "/Loopsie/Ideas";
+constexpr char kFolder[] = "/Loopsie/Generated";
 constexpr uint32_t kStillMs = 200; // a dial has stopped: start the idea again as it's now set
 constexpr int kPicLeft = 76, kPicWidth = 700; // the picture
 constexpr int kNotesTop = 78, kNotesHeight = 212;

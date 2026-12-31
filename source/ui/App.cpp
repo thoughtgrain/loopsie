@@ -755,7 +755,7 @@ void App::handleButton(Button button, bool down)
             break;
         }
         case kBtnPerform: show(&perform_); break;
-        // Twice is Ideas: a loop made here, where the browser is a loop found on the card.
+        // Twice is Generate: a loop made here, where the browser is a loop found on the card.
         case kBtnSampleLoad:
             show(page_ == &browser_ ? static_cast<Page*>(&seed_) : &browser_);
             break;

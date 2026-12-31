@@ -1,9 +1,9 @@
-// Ideas: a loop to start from, made by the Tracker.
+// Generate: a loop to start from, made by the Tracker.
 //
 // Sample Load twice. It plays a short loop of bleeps and blips made from a number (SeedSynth),
 // round and round, while the dials change what kind of loop it is. Nothing is put in a loop
 // until Keep is pressed: turn to another idea, or back to one that went past, as often as it
-// takes. Keep writes what's playing to /Loopsie/Ideas as a WAV and loads it into the chosen
+// takes. Keep writes what's playing to /Loopsie/Generated as a WAV and loads it into the chosen
 // loop, the way the sample browser loads any other file.
 #ifndef LOOPER_SEED_PAGE_H_
 #define LOOPER_SEED_PAGE_H_
@@ -29,7 +29,7 @@ class SeedPage final : public Page
     void update(Ui&);
     bool busy() const { return state_ != kPlaying; }
 
-    const char* title() const override { return "Ideas"; }
+    const char* title() const override { return "Generate"; }
     void enter(Ui&) override;
     void leave(Ui&) override;
     bool key(Ui&, int index, bool down) override;

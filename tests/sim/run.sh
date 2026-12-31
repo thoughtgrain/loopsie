@@ -121,10 +121,10 @@ loaded(out + '/samples/card/Loopsie/06/track2.wav', 132300, 2)
 heard(out + '/samples/samples-preview.wav')
 heard(out + '/samples/samples-mix.wav')
 
-# Ideas: what was heard, the file Keep wrote (two bars at 120 bpm, to the frame), and the loop.
+# Generate: what was heard, the file Keep wrote (two bars at 120 bpm, to the frame), and the loop.
 import glob
 heard(out + '/ideas/ideas-preview.wav')
-kept = glob.glob(out + '/ideas/card/Loopsie/Ideas/Idea *.wav')
+kept = glob.glob(out + '/ideas/card/Loopsie/Generated/Idea *.wav')
 ok = len(kept) == 1 and wave.open(kept[0]).getnframes() == 176400
 failed = failed or not ok
 print('%s ideas: %s' % ('ok  ' if ok else 'FAIL', 'one file of two bars' if ok else 'expected one file of 176400 frames, got %s' % kept))

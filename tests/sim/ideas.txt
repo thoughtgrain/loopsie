@@ -1,4 +1,4 @@
-# Ideas: Sample Load twice plays a made-up loop; Keep writes it to the card and loads it.
+# Generate: Sample Load twice plays a made-up loop; Keep writes it to the card and loads it.
 wait 400
 press sampleload
 wait 300

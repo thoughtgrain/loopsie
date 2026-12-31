@@ -815,9 +815,9 @@ What it costs: the ring is 256 KB taken from loop memory, about a second and a h
 
 A project is a folder on the card, `/Loopsie/01` … `/Loopsie/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, pattern and scene. (In the file, `s` lines are the playing pattern's steps, `q` lines the other patterns', `r` which pattern a loop is on and `f` which patterns a scene names. A file without them loads as it always did.) The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
 
-## Ideas: S.Load twice
+## Generate: S.Load twice
 
-A looper with nothing in it is the hardest moment to start from, so there's a way to be handed something. S.Load twice opens **Ideas**: a short loop of bleeps and blips, made up by the Tracker, playing round and round while I turn dials. It isn't in a loop yet. If I don't like it I ask for another; when I do, Keep writes it to the card and loads it. It's the Tracker's generate, Preview, Apply, in looper terms.
+A looper with nothing in it is the hardest moment to start from, so there's a way to be handed something. S.Load twice opens **Generate**: a short loop of bleeps and blips, made up by the Tracker, playing round and round while I turn dials. It isn't in a loop yet. If I don't like it I ask for another; when I do, Keep writes it to the card and loads it. It's the Tracker's generate, Preview, Apply, in looper terms.
 
 | Key | What it does |
 | :--- | :--- |
@@ -828,7 +828,7 @@ A looper with nothing in it is the hardest moment to start from, so there's a wa
 | Length | 1, 2 or 4 bars. Short on purpose: it's a place to start, and a loop can be built on |
 | Into | Which loop Keep fills |
 | Idea | Press: another number. Turn: the number next door |
-| Keep | To `/Loopsie/Ideas/Idea NNNN.wav`, then into the loop. Asks first if the loop has something in it |
+| Keep | To `/Loopsie/Generated/Idea NNNN.wav`, then into the loop. Asks first if the loop has something in it |
 
 **An idea is a number and seven dials, and nothing else.** There is no table of notes. What each of the four voices does on each sixteenth is worked out from the settings whenever it's asked for, by the picture and the sound alike (`SeedSynth::hit`), so the same settings are the same loop every time, bit for bit, however it's rendered. That's what makes it safe to move on: the idea two turns back is two turns back. It's also why an idea costs none of the Tracker's own memory beyond the four voices' state.
 
