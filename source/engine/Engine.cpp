@@ -2766,8 +2766,19 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     // following the names back ends at something that isn't a lane in the row again: a ring of
     // lanes (2 follows 3, 3 follows 2) would feed back for ever, so there the link is dropped.
     bool through[kTracks] = {};
+    // Whether any loop has a Gate keyed from another: only then is each loop's level worth
+    // working out, which every loop would otherwise pay for every block.
+    bool keyed = false;
     for (int index = 0; index < activeTracks(); index++)
     {
+        keyed = keyed || (params_[index][kGateKey].load(std::memory_order_relaxed) != 0 &&
+                          (params_[index][kFx1Type].load(std::memory_order_relaxed) == kFxGate ||
+                           params_[index][kFx2Type].load(std::memory_order_relaxed) == kFxGate));
+        if (!fed[index])
+        {
+            through[index] = true;
+            continue;
+        }
         int at = index;
         for (int hops = 0; hops < kTracks; hops++)
         {
@@ -3303,7 +3314,7 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
             }
 
             // What another loop's Gate is keyed from: every other frame is plenty for a level.
-            if (!t.muted)
+            if (keyed && !t.muted)
             {
                 float most = 0.0f;
                 for (int i = 0; i < kBlock; i += 2)

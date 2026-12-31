@@ -186,10 +186,12 @@ class Machine:
 # Engine::Command, Param and Global, as the engine numbers them (checked against the ELF's
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH, SETMOD = 0, 1, 6, 7, 21, 22
-PARAMS = 94  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
+PARAMS = 114  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
          motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
-         density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44, chorus=82, chorus_model=85, smear=88, fold=89)
+         density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44, chorus=82, chorus_model=85, smear=88, fold=89,
+         delay_feedback=95, delay=97, band_low=98, band_high=99, gate=101, gate_key=103, ringmod=105,
+         stutter=106, phaser=111, width=112, width_mono=113)
 G = dict(metronome=1, monitor=4, mod_type=11, cloud_density=31)
 PLAYING, OVERDUBBING = 3, 4
 
@@ -255,10 +257,14 @@ class Rig:
 
 def chain(rig, tracks, *names):
     values = dict(filter=('cutoff', 60), reso=('reso', 40), drive=('drive', 50), crush=('crush', 40), echo=('echo', 50),
-                  grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70), compress=('compress', 60), noise=('noise', 50), chorus=('chorus', 50), ensemble=('chorus_model', 1), smear=('smear', 70), fold=('fold', 60))
+                  grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70), compress=('compress', 60), noise=('noise', 50), chorus=('chorus', 50), ensemble=('chorus_model', 1), smear=('smear', 70), fold=('fold', 60),
+                  delay=('delay', 50), delay_long=('delay_feedback', 80), band=('band_low', 40), band_top=('band_high', 70),
+                  gate=('gate', 100), duck=('gate_key', 1), ringmod=('ringmod', 100), stutter=('stutter', 1),
+                  phaser=('phaser', 100), width=('width', 80), width_mono=('width_mono', 50))
     # A loop runs two effects, FX 1 then FX 2 (kFx1Type and kFx2Type, 72 and 73): the first
     # two kinds the names ask for go in, and any more are left out, as on the device.
-    kinds = dict(filter=1, reso=1, grain=2, drive=3, compress=3, ring=4, crush=5, noise=5, chorus=7, fold=8)
+    kinds = dict(filter=1, reso=1, grain=2, drive=3, compress=3, ring=4, crush=5, noise=5, chorus=7, fold=8, delay=9, band=10, gate=11, duck=11, ringmod=12, stutter=13,
+                 phaser=14, width=15)
     wanted = []
     for name in names:
         if name in kinds and kinds[name] not in wanted:
@@ -375,6 +381,17 @@ def scenarios():
         r.loops(3)
         r.param(3, 'live', 1)
         chain(r, 4, 'filter', 'reso', 'drive', 'echo', 'space')
+    def four_of(*names):
+        def go(r): r.loops(4); chain(r, 4, *names); r.run(40)
+        return go
+    # Loop 1, and three lanes that each follow the one before: Band and Delay, Phaser, Gate.
+    def row(r):
+        r.loops(1)
+        for t, pair in ((1, ('band', 'band_top', 'delay')), (2, ('phaser', 'ringmod')), (3, ('gate', 'width'))):
+            r.param(t, 'live', 4 + t - 1)
+        r.run(1)
+        chain(r, 4, 'band', 'band_top', 'delay')
+        r.run(40)
     return [
         ('Nothing playing', idle), ('1 loop', one), ('4 loops', four), ('4 loops at double speed', double_speed),
         ('4 loops, Filter on each', four_filter), ('4 loops, Filter with Ring on each', four_ring), ('4 loops, Color on each', four_color),
@@ -384,6 +401,17 @@ def scenarios():
         ('4 loops, Fold with a modulator on it', four_fold_moving),
         ('4 loops, Chorus on each', four_chorus),
         ('4 loops, Chorus as Ensemble on each', four_ensemble),
+        ('4 loops, Delay on each', four_of('delay', 'delay_long')),
+        ('4 loops, Band on each', four_of('band', 'band_top')),
+        ('4 loops, Gate on each', four_of('gate')),
+        ('4 loops, Gate keyed from loop 1', four_of('gate', 'duck')),
+        ('4 loops, Ring mod on each', four_of('ringmod')),
+        ('4 loops, Stutter held on each', four_of('stutter')),
+        ('4 loops, Phaser on each', four_of('phaser')),
+        ('4 loops, Width on each', four_of('width', 'width_mono')),
+        ('4 loops, Band then Delay on each', four_of('band', 'band_top', 'delay')),
+        ('4 loops, Phaser then Delay on each', four_of('phaser', 'delay')),
+        ('1 loop and three lanes in a row, Band and Delay on each', row),
         ('4 loops, all sending to Echo', four_echo), ('4 loops, all sending to Space', four_space),
         ('4 loops, all sending to Mod', four_mod),
         ('4 loops, all sending to Clouds', clouds(72)), ('4 loops, Clouds at full density', clouds(100)),

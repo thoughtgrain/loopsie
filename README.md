@@ -280,7 +280,7 @@ I made it as cheap as a delay gets, because four of them have to fit beside ever
 
 The line is 32,768 frames (0.74 s) of 16-bit, so 64 KB a loop, and it comes out of the loop memory, not the Tracker's 256 KB: all four cost about 1.5 s of recording time out of 190. A time longer than the line (1 bar below 81 bpm, say) is halved until it fits, which keeps it in time. Mix starts at 0, like every effect here: nothing until you turn it up. At 50 it's the loop and its repeats alike; at 100 it's the repeats alone, which is what you want on a lane that follows another loop. A loop that's stopped runs on until its repeats have died away, and taking Delay out of the slot empties the line.
 
-Not run through `make cost` yet, so no load figure: by the arithmetic it's a read, a write and a one-pole a sample, less than Chorus.
+By `make cost` four loops with Delay are 37 % of a block, against 35 % for Chorus and 28 % for Fold. I'd guessed it would be less than Chorus, and it isn't: the arithmetic is tiny, but its read and write a sample are in the SDRAM, and that's where the time goes (1,536 SDRAM accesses a block against 512).
 
 ### Six small ones: Band, Gate, Ring mod, Stutter, Phaser, Width
 
@@ -293,7 +293,23 @@ These came out of effect lanes. Once a lane can follow a loop, the useful questi
 - **Phaser** is four all-pass stages a side, the two sides a quarter turn apart, swept between 200 Hz and 4.2 kHz. **Depth** at 0 holds the notches still, which with Feedback up is a fixed vowel.
 - **Width** turns the difference between the two sides up or down: 0 is mono, 50 is as it was, 100 is twice as wide. **Mono <** takes that difference out below a frequency, up to 500 Hz, so the bottom sits in the middle. A mono recording has no difference, so Width does nothing to one; it's for stereo samples, and after Chorus or Phaser. At 50 with Mono < off it passes the loop through untouched, to the bit.
 
-None of the six has been through `make cost` yet. By the arithmetic Band, Gate, Ring mod and Width are a handful of multiplies a sample; Phaser is the heaviest, about nine multiplies a side.
+What they cost, by `make cost`, as four loops with that effect alone on each (the likely figure; plain Fold is 28 % and Chorus 35 % on the same scale):
+
+| Effect on all four loops | Share of a block |
+| :--- | :--- |
+| Width | 27 % |
+| Gate, Ring mod | 28 % |
+| Band | 32 % |
+| Stutter, held | 33 % |
+| Delay | 37 % |
+| Phaser | 44 % |
+| Band then Delay | 46 % |
+| Phaser then Delay | 58 % |
+| Loop 1 and three lanes in a row, Band and Delay on each | 61 % |
+
+Phaser is the dear one, as nine multiplies a sample a side would suggest. The last row is the one to watch: an effect lane costs more than a loop does, because a lane keeps its own ring of what it's being fed for the grains and the pads to work on. It fits, with the usual caution that these are estimates until a Tracker's load log says otherwise.
+
+One thing the measuring caught: working out every loop's level for Gate's key cost every loop about a point of a block whether or not anything was keyed. It's now only done while some loop has a Gate keyed from another, and four plain loops cost what they did before any of this (71,636 instructions a block with Fold, against 71,589).
 
 The effect list is now 15 long and scrolls: a mark at its top or bottom edge says there's more.
 
