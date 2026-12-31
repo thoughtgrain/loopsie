@@ -51,8 +51,8 @@ class SeedPage final : public Page
     {
         kLean,
         kDensity,
-        kScale,
-        kRoot,
+        kKit,
+        kScale, // and the root: a second press of the key puts the encoder on that
         kBars,
         kInto,
         kIdea,
@@ -76,6 +76,7 @@ class SeedPage final : public Page
     bool playing_ = false;
     bool held_ = false;    // a slice the preview had no room for yet
     bool pending_ = false; // a dial has moved since the idea was last started
+    bool root_ = false;    // the Scale key's encoder is on the root
     bool armed_ = false;   // asked once to replace a loop
     uint32_t pendingMs_ = 0, armedMs_ = 0;
     uint32_t barFrames_ = 0;

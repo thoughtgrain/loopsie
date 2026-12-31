@@ -25,6 +25,9 @@ void copyLabel(char dest[14], const char* text)
 
 const char* const kRoots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const uint8_t kBarChoices[3] = { 1, 2, 4 };
+// The scales again, short enough to sit beside a root in one key's width.
+const char* const kScaleShort[kSeedScaleCount] = { "m pent", "M pent", "Minor", "Major",
+                                                   "Dorian", "Phryg",  "Whole", "Chrom" };
 
 int clampInt(int v, int low, int high)
 {
@@ -263,6 +266,11 @@ bool SeedPage::key(Ui& ui, int index, bool down)
     }
     switch (index)
     {
+        case kScale:
+            // Scale and root share a key, there being eight keys and nine things to set:
+            // a second press moves the encoder from one to the other.
+            root_ = dial_ == kScale ? !root_ : false;
+            break;
         case kInto:
             // A second press steps on to the next loop, as on the sample browser.
             if (dial_ == kInto)
@@ -291,10 +299,17 @@ bool SeedPage::encoder(Ui& ui, int delta)
         case kDensity:
             settings_.density = (uint8_t)clampInt(settings_.density + delta, 0, 100);
             break;
-        case kScale:
-            settings_.scale = (uint8_t)clampInt(settings_.scale + delta, 0, kSeedScaleCount - 1);
+        case kKit:
+            settings_.kit =
+              (uint8_t)clampInt(settings_.kit + (delta > 0 ? 1 : -1), 0, kSeedKitCount - 1);
             break;
-        case kRoot: settings_.root = (uint8_t)clampInt(settings_.root + delta, 0, 11); break;
+        case kScale:
+            if (root_)
+                settings_.root = (uint8_t)clampInt(settings_.root + delta, 0, 11);
+            else
+                settings_.scale =
+                  (uint8_t)clampInt(settings_.scale + delta, 0, kSeedScaleCount - 1);
+            break;
         case kBars:
         {
             int at = settings_.bars == 1 ? 0 : (settings_.bars == 2 ? 1 : 2);
@@ -357,10 +372,13 @@ void SeedPage::draw(Ui& ui)
             g.rect(x, kDrumsTop + kDrumRow * 4 - 4, 1, 4);
     }
     g.colour(colour::kLabel);
-    g.text(kFontRegular12, 24, kNotesTop + 2, "Notes");
-    static const char* const kDrumNames[4] = { "Zap", "Blip", "Hat", "Kick" };
+    g.text(kFontRegular12, 24, kNotesTop + 2, "Synth");
+    // (The kit's own names for its four drums, the kick at the bottom.)
     for (int row = 0; row < 4; row++)
-        g.text(kFontRegular12, 24, kDrumsTop + row * kDrumRow + 1, kDrumNames[row]);
+        g.text(kFontRegular12,
+               24,
+               kDrumsTop + row * kDrumRow + 1,
+               kSeedDrumNames[settings_.kit % kSeedKitCount][3 - row]);
     for (int step = 0; step < steps; step++)
     {
         const int x = kPicLeft + step * kPicWidth / steps, cell = kPicWidth / steps;
@@ -449,8 +467,8 @@ void SeedPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
     copyLabel(text[kLean], "Lean");
     copyLabel(text[kDensity], "Density");
-    copyLabel(text[kScale], "Scale");
-    copyLabel(text[kRoot], "Root");
+    copyLabel(text[kKit], "Kit");
+    copyLabel(text[kScale], root_ ? "Root" : "Scale");
     copyLabel(text[kBars], "Length");
     copyLabel(text[kInto], "Into");
     copyLabel(text[kIdea], "Idea");
@@ -464,12 +482,16 @@ bool SeedPage::values(Ui& ui, char value[8][14])
     if (settings_.lean == 0)
         copyLabel(value[kLean], "Drums");
     else if (settings_.lean == 100)
-        copyLabel(value[kLean], "Notes");
+        copyLabel(value[kLean], "Synth");
     else
-        snprintf(value[kLean], 14, "%d%% notes", settings_.lean);
+        snprintf(value[kLean], 14, "%d%% synth", settings_.lean);
     snprintf(value[kDensity], 14, "%d", settings_.density);
-    copyLabel(value[kScale], kSeedScaleNames[settings_.scale % kSeedScaleCount]);
-    copyLabel(value[kRoot], kRoots[settings_.root % 12]);
+    copyLabel(value[kKit], kSeedKitNames[settings_.kit % kSeedKitCount]);
+    snprintf(value[kScale],
+             14,
+             "%s %s",
+             kRoots[settings_.root % 12],
+             kScaleShort[settings_.scale % kSeedScaleCount]);
     snprintf(value[kBars], 14, "%d bar%s", settings_.bars, settings_.bars == 1 ? "" : "s");
     snprintf(value[kInto], 14, "Loop %d", (ui.track & 3) + 1);
     snprintf(value[kIdea], 14, "%u", (unsigned)settings_.idea);

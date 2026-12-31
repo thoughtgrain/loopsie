@@ -821,17 +821,30 @@ A looper with nothing in it is the hardest moment to start from, so there's a wa
 
 | Key | What it does |
 | :--- | :--- |
-| Lean | From all drums to all notes. In between it's the odds, each voice has its own leaning, and the odds drift over the loop, so it shifts between the two as it goes round |
+| Lean | From all drums at the bottom to all synth at the top. In between it's the odds, each voice has its own leaning, and the odds drift over the loop, so it shifts between the two as it goes round |
 | Density | From about 5 hits a bar to about 24, all four voices together |
-| Scale, Root | Eight scales, twelve keys |
+| Kit | What the drums are modelled on: Modular, 808, 909, 606, CR-78 |
+| Scale | Eight scales. Pressed again the key is Root, twelve keys: there are eight keys and nine things to set |
 | Length | 1, 2 or 4 bars. Short on purpose: it's a place to start, and a loop can be built on |
 | Into | Which loop Keep fills |
 | Idea | Press: another number. Turn: the number next door |
 | Keep | To `/Loopsie/Ideas/Idea NNNN.wav`, then into the loop. Asks first if the loop has something in it |
 
-**An idea is a number and five dials, and nothing else.** There is no table of notes. What each of the four voices does on each sixteenth is worked out from the settings whenever it's asked for, by the picture and the sound alike (`SeedSynth::hit`), so the same settings are the same loop every time, bit for bit, however it's rendered. That's what makes it safe to move on: the idea two turns back is two turns back. It's also why an idea costs none of the Tracker's own memory beyond the four voices' state.
+**An idea is a number and six dials, and nothing else.** There is no table of notes. What each of the four voices does on each sixteenth is worked out from the settings whenever it's asked for, by the picture and the sound alike (`SeedSynth::hit`), so the same settings are the same loop every time, bit for bit, however it's rendered. That's what makes it safe to move on: the idea two turns back is two turns back. It's also why an idea costs none of the Tracker's own memory beyond the four voices' state.
 
-**What it sounds like.** Four voices on a grid of sixteenths. The first is the anchor and favours the beat, the second fills in between, the other two wander. A step is a drum (a kick with a falling pitch, a hat of filtered noise, a short FM blip, a zap) or a note (a sine with a little FM, mostly plucked, the odd one left to ring) from the scale, two in five of them the root or fifth. Later bars are the first again with about one step in five changed, more in the last quarter-bar, which is where a fill goes. Now and then a hit comes as a burst of two to four inside its step. I can't hear it from here: what's checked is that it's sound, at a sensible level, not clipping, in the scale, and that the dials do what they say. Whether the ideas are any good is for ears and a Tracker.
+**What it sounds like.** Four voices on a grid of sixteenths. The first is the anchor and favours the beat, the second fills in between, the other two wander. A step is a drum (one of the kit's four) or a note (a sine with a little FM, mostly plucked, the odd one left to ring) from the scale, two in five of them the root or fifth. Later bars are the first again with about one step in five changed, more in the last quarter-bar, which is where a fill goes. Now and then a hit comes as a burst of two to four inside its step. I can't hear it from here: what's checked is that it's sound, at a sensible level, not clipping, in the scale, and that the dials do what they say. Whether the ideas are any good is for ears and a Tracker.
+
+**The kits, and how far to trust them.** A drum here is a recipe of up to three parts on one voice: a sine (with a second beside it, or bending it), noise or a bank of six square waves through a two-pole filter, and a fall in pitch at the start. The classic machines made their drums from the same few parts, so one voice does for all five kits, and a kit changes the sounds and never the steps.
+
+| Kit | Kick | Snare | Hat | Fourth drum |
+| :--- | :--- | :--- | :--- | :--- |
+| Modular | 46-60 Hz, pitch falling from four or five times that | A zap: a sine falling fast, with a little hiss | Noise, its bottom taken off | A short FM blip |
+| 808 | 49 Hz, a few ms of higher pitch at the start, about 360 ms | 173 and 336 Hz and a snap of noise | Six square waves at 205.3, 304.4, 369.6, 522.7, 540 and 800 Hz, highpassed | Toms at 100, 130, 165 Hz |
+| 909 | 52 Hz, falling from five times that over 45 ms, with a click | 185 Hz with a second partial, more noise, longer | Noise (the original's were samples of real cymbals) | Toms at 90, 130, 190 Hz with a deep fall |
+| 606 | 62 Hz with a partial an octave up, about 100 ms | 230 Hz and a short snap | Six square waves, a different six | Toms at 120 and 180 Hz |
+| CR-78 | 65 Hz, about 100 ms, soft | 210 Hz and noise through the filter's middle | Noise through a filter that rings | Bongos at 250 and 420 Hz |
+
+`make test` strikes every one of these by itself and measures it: the pitch it settles at, the time to fall to a hundredth, and how bright the first 20 ms are. That shows each model does what the table says. **It doesn't show that any of them sounds like the machine.** I had no recording of one to compare with, and of the figures above only the 808's six hat pitches are ones I could find stated (in secondary sources, not Roland's service notes). The rest are how I understand the circuits, from memory. If a kit is off to your ears, a few seconds of the real drum as a WAV is what I'd need to fit it: the test already has the measuring, and a recording gives it something to aim at.
 
 **It closes.** A loop cut from a synth clicks or loses its tails at the join. The synth goes round, so Keep runs it once unheard and writes the second time round, which starts with what was still ringing at the end of the first. The test measures the step across the join against the biggest step inside: at most a quarter of it, over 40 ideas.
 

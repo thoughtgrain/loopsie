@@ -27,8 +27,20 @@ struct SeedSettings
     uint8_t scale = 0;    // kSeedScales
     uint8_t root = 0;     // 0 C .. 11 B
     uint8_t bars = 2;     // 1, 2 or 4
+    uint8_t kit = 0;      // what the drums are modelled on: kSeedKitNames
 };
 
+constexpr int kSeedKitCount = 5;
+enum SeedKit : uint8_t
+{
+    kKitModular,
+    kKit808,
+    kKit909,
+    kKit606,
+    kKitCr78
+};
+extern const char* const kSeedKitNames[kSeedKitCount];
+extern const char* const kSeedDrumNames[kSeedKitCount][4];
 constexpr int kSeedScaleCount = 8;
 extern const char* const kSeedScaleNames[kSeedScaleCount];
 
@@ -69,27 +81,36 @@ class SeedSynth
     // second time round has the first's tails at its start and closes without a click.
     void render(int16_t* out, uint32_t frames);
     uint32_t position() const { return at_; }
+    // One drum of one kit by itself, mono on both sides: what the test measures.
+    void audition(int kit, int drum, float some, float other, int16_t* out, uint32_t frames);
 
   private:
+    struct Recipe;
     struct Voice
     {
         bool active = false;
-        float phase = 0.0f, step = 0.0f; // the oscillator, in turns a frame
+        float phase = 0.0f, step = 0.0f; // the sine, in turns a frame
         float sweep = 0.0f, pitchEnv = 0.0f, pitchDecay = 0.0f;
-        float modPhase = 0.0f, modRatio = 1.0f, index = 0.0f, indexDecay = 0.0f;
+        float modPhase = 0.0f, modRatio = 1.0f, index = 0.0f, indexDecay = 0.0f, second = 0.0f;
         float amp = 0.0f, ampDecay = 0.0f, attack = 1.0f;
-        float noise = 0.0f, low = 0.0f, band = 0.0f, tune = 0.0f; // the noise and its filter
+        float hissAmp = 0.0f, hissDecay = 0.0f;
+        float low = 0.0f, band = 0.0f, tune = 0.0f, damp = 0.7f; // the hiss's filter
         uint32_t hiss = 1;
         bool bright = false; // the filter's top, not its middle
+        bool metal = false;  // square waves in place of noise
+        float metalPhase[6] = {}, metalStep[6] = {};
         float left = 1.0f, right = 1.0f;
     };
 
+    static void recipe(Recipe&, int kit, int drum, float some, float other);
+    static void strike(Voice&, const Recipe&, float level, uint32_t hiss);
     void fire(int lane, const Hit& hit, int repeat);
     void tick();
 
     SeedSettings settings_;
     uint32_t bar_ = 0, total_ = 0, at_ = 0;
     uint32_t tick_ = 0, nextTick_ = 0;
+    bool solo_ = false; // audition(): nothing fires by itself
     Voice voices_[kLanes];
 };
 

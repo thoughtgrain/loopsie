@@ -4,6 +4,13 @@
 
 namespace looper
 {
+const char* const kSeedKitNames[kSeedKitCount] = { "Modular", "808", "909", "606", "CR-78" };
+// The four drums of each kit, in the order of SeedSynth::Drum.
+const char* const kSeedDrumNames[kSeedKitCount][4] = {
+    { "Kick", "Hat", "Blip", "Zap" },    { "Kick", "Hat", "Tom", "Snare" },
+    { "Kick", "Hat", "Tom", "Snare" },   { "Kick", "Hat", "Tom", "Snare" },
+    { "Kick", "Hat", "Bongo", "Snare" },
+};
 const char* const kSeedScaleNames[kSeedScaleCount] = {
     "Min pent", "Maj pent", "Minor", "Major", "Dorian", "Phrygian", "Whole", "Chromatic"
 };
@@ -166,6 +173,8 @@ SeedSynth::Hit SeedSynth::hit(int lane, int step) const
 void SeedSynth::begin(const SeedSettings& settings, uint32_t barFrames)
 {
     settings_ = settings;
+    settings_.kit = (uint8_t)(settings_.kit % kSeedKitCount);
+    solo_ = false;
     if (settings_.bars != 1 && settings_.bars != 2 && settings_.bars != 4)
         settings_.bars = 2;
     if (settings_.idea == 0)
@@ -177,6 +186,290 @@ void SeedSynth::begin(const SeedSettings& settings, uint32_t barFrames)
     nextTick_ = 0;
     for (Voice& v : voices_)
         v = Voice();
+}
+
+// One drum of one kit, as numbers. A drum here is up to three things at once: a sine (with
+// a second one beside it, or bending it), a source of hiss or of metal through a filter, and
+// a fall in pitch at the start. The machines these are named after each made their drums
+// out of the same few parts, which is why one voice can stand in for all of them.
+struct SeedSynth::Recipe
+{
+    float hz = 100.0f;       // the sine
+    float sweep = 0.0f;      // how far above that it starts, as a multiple
+    float sweepTime = 0.02f; // and how long it takes to fall
+    float time = 0.1f;       // the sine's decay, seconds to a thousandth
+    float level = 1.0f;
+    float second = 0.0f; // a second sine beside the first, at this level...
+    float ratio = 1.0f;  // ...and this many times its pitch
+    float bend = 0.0f;   // or the second bending the first (FM), by this much
+    float bendTime = 0.03f;
+    float hiss = 0.0f; // noise or metal through the filter, at this level
+    float hissTime = 0.05f;
+    float tune = 0.5f; // the filter: where, how ringing, and its top or its middle
+    float damp = 0.7f;
+    bool bright = false;
+    const float* metal = nullptr; // six square waves in place of noise, at these pitches
+};
+
+namespace
+{
+// The 808's cymbal and hats are six square-wave oscillators that are never in tune with
+// each other, filtered. These are the pitches given for it (four fixed, two trimmed at the
+// factory to 540 and 800 Hz). The 606's bank is the same idea at other pitches; those are
+// from memory and I haven't a source for them.
+const float kMetal808[6] = { 205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f };
+const float kMetal606[6] = { 245.0f, 306.0f, 365.0f, 415.0f, 437.0f, 619.0f };
+} // namespace
+
+void SeedSynth::recipe(Recipe& r, int kit, int drum, float some, float other)
+{
+    const bool open = other >= 0.8f; // one hat in five is left open
+    // One of three sizes of tom, not anywhere in between: a kit has three.
+    const int size = some < 0.34f ? 0 : (some < 0.67f ? 1 : 2);
+    switch (kit)
+    {
+        case kKit808:
+            switch (drum)
+            {
+                case kKick:
+                    // A ringing filter, kicked: a low sine that hangs on, with a few
+                    // milliseconds of higher pitch at the very start.
+                    r.hz = 49.0f;
+                    r.sweep = 0.6f;
+                    r.sweepTime = 0.012f;
+                    r.time = 0.5f + 0.3f * some;
+                    break;
+                case kHat:
+                    r.level = 0.0f;
+                    r.metal = kMetal808;
+                    r.hiss = 1.0f;
+                    r.hissTime = open ? 0.35f : 0.05f;
+                    r.tune = 0.95f;
+                    r.bright = true;
+                    break;
+                case kBlip: // a tom
+                {
+                    static const float kToms[3] = { 100.0f, 130.0f, 165.0f };
+                    r.hz = kToms[size];
+                    r.sweep = 0.3f;
+                    r.sweepTime = 0.03f;
+                    r.time = 0.3f;
+                    r.level = 0.8f;
+                    break;
+                }
+                default: // the snare: two ringing filters and a snap of noise
+                    r.hz = 173.0f;
+                    r.second = 0.6f;
+                    r.ratio = 336.0f / 173.0f;
+                    r.time = 0.12f;
+                    r.level = 0.6f;
+                    r.hiss = 0.38f;
+                    r.hissTime = 0.18f;
+                    r.tune = 0.5f;
+                    r.bright = true;
+                    break;
+            }
+            break;
+        case kKit909:
+            switch (drum)
+            {
+                case kKick:
+                    // An oscillator with an envelope on its pitch, and a click on top.
+                    r.hz = 52.0f;
+                    r.sweep = 4.0f;
+                    r.sweepTime = 0.045f;
+                    r.time = 0.35f + 0.1f * some;
+                    r.hiss = 0.35f;
+                    r.hissTime = 0.012f;
+                    r.tune = 0.3f;
+                    break;
+                case kHat:
+                    // The 909's hats are recordings of real cymbals. This is noise with
+                    // its bottom taken off, which is the nearest thing here and not close.
+                    r.level = 0.0f;
+                    r.hiss = 0.33f;
+                    r.hissTime = open ? 0.4f : 0.06f;
+                    r.tune = 1.0f;
+                    r.damp = 0.5f;
+                    r.bright = true;
+                    break;
+                case kBlip:
+                {
+                    static const float kToms[3] = { 90.0f, 130.0f, 190.0f };
+                    r.hz = kToms[size];
+                    r.sweep = 1.0f;
+                    r.sweepTime = 0.05f;
+                    r.time = 0.28f;
+                    r.level = 0.8f;
+                    r.hiss = 0.06f;
+                    r.hissTime = 0.03f;
+                    r.tune = 0.4f;
+                    break;
+                }
+                default:
+                    r.hz = 185.0f;
+                    r.sweep = 0.5f;
+                    r.sweepTime = 0.02f;
+                    r.second = 0.5f;
+                    r.ratio = 1.78f;
+                    r.time = 0.1f;
+                    r.level = 0.6f;
+                    r.hiss = 0.42f;
+                    r.hissTime = 0.22f;
+                    r.tune = 0.45f;
+                    r.bright = true;
+                    break;
+            }
+            break;
+        case kKit606:
+            switch (drum)
+            {
+                case kKick:
+                    // Two ringing filters an octave or so apart, and over quickly.
+                    r.hz = 62.0f;
+                    r.sweep = 0.3f;
+                    r.sweepTime = 0.01f;
+                    r.second = 0.35f;
+                    r.ratio = 2.1f;
+                    r.time = 0.16f;
+                    break;
+                case kHat:
+                    r.level = 0.0f;
+                    r.metal = kMetal606;
+                    r.hiss = 0.95f;
+                    r.hissTime = open ? 0.25f : 0.04f;
+                    r.tune = 1.0f;
+                    r.bright = true;
+                    break;
+                case kBlip:
+                    r.hz = size == 0 ? 120.0f : 180.0f;
+                    r.sweep = 0.25f;
+                    r.sweepTime = 0.02f;
+                    r.time = 0.18f;
+                    r.level = 0.8f;
+                    break;
+                default:
+                    r.hz = 230.0f;
+                    r.time = 0.07f;
+                    r.level = 0.55f;
+                    r.hiss = 0.38f;
+                    r.hissTime = 0.11f;
+                    r.tune = 0.55f;
+                    r.bright = true;
+                    break;
+            }
+            break;
+        case kKitCr78:
+            switch (drum)
+            {
+                case kKick:
+                    r.hz = 65.0f;
+                    r.sweep = 0.2f;
+                    r.sweepTime = 0.01f;
+                    r.time = 0.14f;
+                    r.level = 0.9f;
+                    break;
+                case kHat:
+                    // Noise through a filter that rings, where the later machines used
+                    // their bank of square waves.
+                    r.level = 0.0f;
+                    r.hiss = 0.36f;
+                    r.hissTime = open ? 0.3f : 0.035f;
+                    r.tune = 0.85f;
+                    r.damp = 0.25f;
+                    break;
+                case kBlip: // a bongo
+                    r.hz = size == 0 ? 250.0f : 420.0f;
+                    r.sweep = 0.15f;
+                    r.sweepTime = 0.01f;
+                    r.time = 0.09f;
+                    r.level = 0.75f;
+                    break;
+                default:
+                    r.hz = 210.0f;
+                    r.time = 0.06f;
+                    r.level = 0.5f;
+                    r.hiss = 0.45f;
+                    r.hissTime = 0.09f;
+                    r.tune = 0.5f;
+                    r.damp = 0.5f;
+                    break;
+            }
+            break;
+        default: // Modular: nothing in particular, and never quite the same twice
+            switch (drum)
+            {
+                case kKick:
+                    r.hz = 46.0f + 14.0f * some;
+                    r.sweep = 3.5f + 2.0f * other;
+                    r.sweepTime = 0.05f;
+                    r.time = 0.22f + 0.14f * some;
+                    break;
+                case kHat:
+                    r.level = 0.0f;
+                    r.hiss = 0.45f;
+                    r.hissTime = open ? 0.14f : 0.03f + 0.03f * some;
+                    r.tune = 0.45f + 0.25f * some;
+                    r.bright = true;
+                    break;
+                case kBlip:
+                    r.hz = 140.0f + 420.0f * some;
+                    r.sweep = 0.6f;
+                    r.sweepTime = 0.02f;
+                    r.ratio = 1.41f;
+                    r.bend = 0.3f * other;
+                    r.time = 0.06f + 0.10f * other;
+                    r.level = 0.7f;
+                    break;
+                default: // a zap
+                    r.hz = 220.0f + 900.0f * some;
+                    r.sweep = 2.5f + 4.0f * other;
+                    r.sweepTime = 0.07f + 0.08f * some;
+                    r.time = 0.09f + 0.08f * other;
+                    r.level = 0.5f;
+                    r.hiss = 0.07f;
+                    r.hissTime = r.time;
+                    r.tune = 0.25f;
+                    break;
+            }
+            break;
+    }
+}
+
+void SeedSynth::strike(Voice& v, const Recipe& r, float level, uint32_t hiss)
+{
+    v.step = r.hz * (1.0f / kRate);
+    v.sweep = r.sweep;
+    v.pitchEnv = 1.0f;
+    v.pitchDecay = r.sweep != 0.0f ? decayOver(r.sweepTime) : 0.0f;
+    v.second = r.second;
+    v.modRatio = r.ratio;
+    v.index = r.bend;
+    v.indexDecay = r.bend != 0.0f ? decayOver(r.bendTime) : 0.0f;
+    v.amp = level * r.level;
+    v.ampDecay = decayOver(r.time);
+    v.hissAmp = level * r.hiss;
+    v.hissDecay = r.hiss != 0.0f ? decayOver(r.hissTime) : 0.0f;
+    v.tune = r.tune;
+    v.damp = r.damp;
+    v.bright = r.bright;
+    v.metal = r.metal != nullptr;
+    for (int n = 0; n < 6; n++)
+    {
+        v.metalPhase[n] = 0.0f;
+        v.metalStep[n] = r.metal != nullptr ? r.metal[n] * (1.0f / kRate) : 0.0f;
+    }
+    // Every hit starts from the same place, so the loop comes round the same every time:
+    // the pass that's kept is the pass that was heard.
+    v.phase = 0.0f;
+    v.modPhase = 0.0f;
+    v.low = 0.0f;
+    v.band = 0.0f;
+    // (Its hiss is its own as well. One shared by the voices would make each hat depend on
+    // what else had been hissing since the loop began.)
+    v.hiss = hiss | 1u;
+    v.attack = 0.0f; // a millisecond's ramp, or every hit would start with a click
+    v.active = true;
 }
 
 void SeedSynth::fire(int lane, const Hit& h, int repeat)
@@ -191,85 +484,45 @@ void SeedSynth::fire(int lane, const Hit& h, int repeat)
     float level = (float)h.level * (1.0f / 255.0f);
     for (int n = 0; n < repeat; n++)
         level *= 0.72f;
-    float hz = 100.0f, seconds = 0.1f;
-    v.sweep = 0.0f;
-    v.pitchEnv = 1.0f;
-    v.pitchDecay = 0.0f;
-    v.index = 0.0f;
-    v.indexDecay = 0.0f;
-    v.modRatio = 1.0f;
-    v.noise = 0.0f;
-    v.bright = false;
+    Recipe r;
     if (h.tone)
     {
         // C1, and up from there by the root and the note.
-        hz = 32.703f * powf(2.0f, (float)(settings_.root + 12 + h.note) * (1.0f / 12.0f));
+        r.hz = 32.703f * powf(2.0f, (float)(settings_.root + 12 + h.note) * (1.0f / 12.0f));
         // Short and plucked for the most part, with the odd one left to ring; the low voice
         // rings longer than the high ones.
-        seconds =
+        r.time =
           (some < 0.75f ? 0.07f + 0.25f * some : 0.35f + 0.6f * some) * (lane == 0 ? 1.6f : 1.0f);
         static const float kRatios[6] = { 1.0f, 2.0f, 3.0f, 0.5f, 1.5f, 3.5f };
-        v.modRatio = kRatios[(pick >> 4) % 6];
-        v.index = other < 0.35f ? 0.0f : 0.35f * other;
-        v.indexDecay = decayOver(0.04f + 0.2f * some);
-        level *= 0.62f;
+        r.ratio = kRatios[(pick >> 4) % 6];
+        r.bend = other < 0.35f ? 0.0f : 0.35f * other;
+        r.bendTime = 0.04f + 0.2f * some;
+        r.level = 0.62f;
     }
     else
     {
-        switch (h.drum)
-        {
-            case kKick:
-                hz = 46.0f + 14.0f * some;
-                v.sweep = 3.5f + 2.0f * other;
-                v.pitchDecay = decayOver(0.05f);
-                seconds = 0.22f + 0.14f * some;
-                break;
-            case kHat:
-                v.noise = 1.0f;
-                v.bright = true;
-                v.tune = 0.45f + 0.25f * some;
-                seconds = other < 0.8f ? 0.03f + 0.03f * some : 0.14f;
-                level *= 0.45f;
-                break;
-            case kBlip:
-                hz = 140.0f + 420.0f * some;
-                v.sweep = 0.6f;
-                v.pitchDecay = decayOver(0.02f);
-                v.modRatio = 1.41f;
-                v.index = 0.3f * other;
-                v.indexDecay = decayOver(0.03f);
-                seconds = 0.06f + 0.10f * other;
-                level *= 0.7f;
-                break;
-            default: // kZap
-                hz = 220.0f + 900.0f * some;
-                v.sweep = 2.5f + 4.0f * other;
-                v.pitchDecay = decayOver(0.07f + 0.08f * some);
-                v.noise = 0.12f;
-                v.tune = 0.25f;
-                seconds = 0.09f + 0.08f * other;
-                level *= 0.55f;
-                break;
-        }
+        recipe(r, settings_.kit, h.drum, some, other);
     }
-    v.step = hz * (1.0f / kRate);
-    // Every hit starts from the same place, so the loop comes round the same every time:
-    // the pass that's kept is the pass that was heard.
-    v.phase = 0.0f;
-    v.modPhase = 0.0f;
-    v.low = 0.0f;
-    v.band = 0.0f;
-    // (Its hiss is its own as well. One shared by the voices would make each hat depend on
-    // what else had been hissing since the loop began.)
-    v.hiss = stir(idea, (uint32_t)lane, step, 10) | 1u;
-    v.amp = level;
-    v.ampDecay = decayOver(seconds);
-    v.attack = 0.0f; // a millisecond's ramp, or every hit would start with a click
+    strike(v, r, level, stir(idea, (uint32_t)lane, step, 10));
     // The anchor stays in the middle; the others each keep a side for the length of the idea.
     const float pan = lane == 0 ? 0.0f : (chance(idea, (uint32_t)lane, 0, 9) * 1.4f - 0.7f);
     v.left = pan > 0.0f ? 1.0f - pan : 1.0f;
     v.right = pan < 0.0f ? 1.0f + pan : 1.0f;
-    v.active = true;
+}
+
+// One drum by itself, from silence: for measuring it, and for nothing else.
+void SeedSynth::audition(int kit, int drum, float some, float other, int16_t* out, uint32_t frames)
+{
+    SeedSettings s;
+    s.kit = (uint8_t)kit;
+    begin(s, frames);
+    solo_ = true;
+    Recipe r;
+    recipe(r, kit, drum, some, other);
+    strike(voices_[0], r, 0.8f, 12345u);
+    voices_[0].left = voices_[0].right = 1.0f;
+    render(out, frames);
+    solo_ = false;
 }
 
 // Whatever starts on this tick, and where the next tick is.
@@ -307,8 +560,10 @@ void SeedSynth::render(int16_t* out, uint32_t frames)
             tick_ = 0;
             nextTick_ = 0;
         }
-        while (at_ == nextTick_ && nextTick_ < total_)
+        while (!solo_ && at_ == nextTick_ && nextTick_ < total_)
             tick();
+        if (solo_)
+            nextTick_ = total_;
         // As far as the next tick, a small piece at a time.
         constexpr uint32_t kPiece = 64;
         uint32_t count = nextTick_ - at_;
@@ -323,50 +578,65 @@ void SeedSynth::render(int16_t* out, uint32_t frames)
                 continue;
             for (uint32_t i = 0; i < count; i++)
             {
-                v.pitchEnv *= v.pitchDecay;
-                const float step = v.step * (1.0f + v.sweep * v.pitchEnv);
-                v.phase += step;
-                if (v.phase >= 1.0f)
-                    v.phase -= 1.0f;
-                float s;
-                if (v.noise < 1.0f)
+                float s = 0.0f;
+                if (v.amp > 0.0f)
                 {
-                    float bend = 0.0f;
-                    if (v.index > 0.001f)
+                    v.pitchEnv *= v.pitchDecay;
+                    const float step = v.step * (1.0f + v.sweep * v.pitchEnv);
+                    v.phase += step;
+                    if (v.phase >= 1.0f)
+                        v.phase -= 1.0f;
+                    float bend = 0.0f, beside = 0.0f;
+                    if (v.index > 0.001f || v.second != 0.0f)
                     {
                         v.modPhase += step * v.modRatio;
                         if (v.modPhase >= 1.0f)
                             v.modPhase -= (float)(int)v.modPhase;
-                        bend = v.index * sine(v.modPhase);
+                        const float second = sine(v.modPhase);
+                        bend = v.index * second;
+                        beside = v.second * second;
                         v.index *= v.indexDecay;
                     }
-                    s = sine(v.phase + bend);
+                    s = (sine(v.phase + bend) + beside) * v.amp;
+                    v.amp *= v.ampDecay;
                 }
-                else
+                if (v.hissAmp > 0.0f)
                 {
-                    s = 0.0f;
-                }
-                if (v.noise > 0.0f)
-                {
-                    v.hiss = v.hiss * 1664525u + 1013904223u;
-                    const float white = (float)(int32_t)v.hiss * (1.0f / 2147483648.0f);
-                    // A two-pole filter, one sample a pass: its top for a hat, its middle
-                    // for the hiss in a zap.
+                    float source;
+                    if (v.metal)
+                    {
+                        // Six square waves, none in tune with another.
+                        source = 0.0f;
+                        for (int n = 0; n < 6; n++)
+                        {
+                            v.metalPhase[n] += v.metalStep[n];
+                            if (v.metalPhase[n] >= 1.0f)
+                                v.metalPhase[n] -= 1.0f;
+                            source += v.metalPhase[n] < 0.5f ? 0.25f : -0.25f;
+                        }
+                    }
+                    else
+                    {
+                        v.hiss = v.hiss * 1664525u + 1013904223u;
+                        source = (float)(int32_t)v.hiss * (1.0f / 2147483648.0f);
+                    }
+                    // A two-pole filter, one sample a pass: its top for a hat or a snare's
+                    // snap, its middle for a click or a ringing cymbal.
                     v.low += v.tune * v.band;
-                    const float high = white - v.low - 0.7f * v.band;
+                    const float high = source - v.low - v.damp * v.band;
                     v.band += v.tune * high;
-                    s += v.noise * ((v.bright ? high : v.band) - s);
+                    s += (v.bright ? high : v.band) * v.hissAmp;
+                    v.hissAmp *= v.hissDecay;
                 }
                 if (v.attack < 1.0f)
                     v.attack += 1.0f / 44.0f;
-                const float a = s * v.amp * (v.attack < 1.0f ? v.attack : 1.0f);
-                v.amp *= v.ampDecay;
+                const float a = s * (v.attack < 1.0f ? v.attack : 1.0f);
                 left[i] += a * v.left;
                 right[i] += a * v.right;
                 // (Checked every frame, not every piece: where a voice falls silent can't
                 // depend on how much was asked for at a time, or the same idea would come
                 // out differently to the preview and to the file.)
-                if (v.amp < 0.0002f)
+                if (v.amp < 0.0002f && v.hissAmp < 0.0002f)
                 {
                     v.active = false;
                     break;
