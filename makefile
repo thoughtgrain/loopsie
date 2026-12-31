@@ -50,6 +50,9 @@ test:
 	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
 	  tests/import_test.cpp source/import/TrackerRender.cpp -o build-test/import_test
 	./build-test/import_test
+	$(CXX) -std=gnu++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Isource \
+	  tests/seed_test.cpp source/seed/SeedSynth.cpp -o build-test/seed_test
+	./build-test/seed_test
 
 sim:
 	$(MAKE) -C host

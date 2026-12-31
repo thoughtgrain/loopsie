@@ -59,7 +59,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     const uint32_t scratchBytes = ((Gfx::kScratchBytes + 3) & ~3u) +
                                   ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u) +
                                   Project::kTextBytes + Recorder::kWorkBytes +
-                                  ((ImportPage::kWorkBytes + 3) & ~3u);
+                                  ((ImportPage::kWorkBytes + 3) & ~3u) + SeedPage::kWorkBytes;
     // And last, the effect presets of your own.
     const uint32_t presetBytes = (UserPresets::kBytes + 3) & ~3u;
     userPresets_.init(platform->getFileSystem(), memory + scratchBytes);
@@ -68,6 +68,11 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     import_.init(&project_,
                  platform->getFileSystem(),
                  projectText + Project::kTextBytes + Recorder::kWorkBytes);
+    // And the slice an idea is made in on its way to the preview or the card.
+    seed_.init(&project_,
+               platform->getFileSystem(),
+               projectText + Project::kTextBytes + Recorder::kWorkBytes +
+                 ((ImportPage::kWorkBytes + 3) & ~3u));
     recorder_.init(&ui_,
                    platform->getFileSystem(),
                    reinterpret_cast<int16_t*>(projectText + Project::kTextBytes));
@@ -519,8 +524,11 @@ void App::update()
         browser_.update(ui_);
     if (!usbOn_)
         import_.update(ui_);
+    // (On its page, or wherever a Keep that's under way has been left to finish.)
+    if (!usbOn_ && (page_ == &seed_ || seed_.busy()))
+        seed_.update(ui_);
     updateInput();
-    machine_.update(ui_, !usbOn_ && !busy && !import_.busy());
+    machine_.update(ui_, !usbOn_ && !busy && !import_.busy() && !seed_.busy());
     if (!usbOn_)
         log_.update(ui_, &pager_, page_->title());
 
@@ -747,7 +755,10 @@ void App::handleButton(Button button, bool down)
             break;
         }
         case kBtnPerform: show(&perform_); break;
-        case kBtnSampleLoad: show(&browser_); break;
+        // Twice is Ideas: a loop made here, where the browser is a loop found on the card.
+        case kBtnSampleLoad:
+            show(page_ == &browser_ ? static_cast<Page*>(&seed_) : &browser_);
+            break;
         // S.Play: the selected loop on its own; again, everything back.
         // S.Play is how the loop plays, as it is how a sample plays in the tracker firmware:
         // speed, slices, wow, direction. With Shift it solos the loop.

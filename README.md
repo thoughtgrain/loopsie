@@ -815,6 +815,30 @@ What it costs: the ring is 256 KB taken from loop memory, about a second and a h
 
 A project is a folder on the card, `/Loopsie/01` … `/Loopsie/32`: one stereo 16-bit WAV per track and a `project.txt` with every knob, pattern and scene. (In the file, `s` lines are the playing pattern's steps, `q` lines the other patterns', `r` which pattern a loop is on and `f` which patterns a scene names. A file without them loads as it always did.) The WAVs are ordinary files: they open in a DAW and load as samples in the tracker firmware. Saving and loading run in slices while the loops keep playing.
 
+## Ideas: S.Load twice
+
+A looper with nothing in it is the hardest moment to start from, so there's a way to be handed something. S.Load twice opens **Ideas**: a short loop of bleeps and blips, made up by the Tracker, playing round and round while I turn dials. It isn't in a loop yet. If I don't like it I ask for another; when I do, Keep writes it to the card and loads it. It's the Tracker's generate, Preview, Apply, in looper terms.
+
+| Key | What it does |
+| :--- | :--- |
+| Lean | From all drums to all notes. In between it's the odds, each voice has its own leaning, and the odds drift over the loop, so it shifts between the two as it goes round |
+| Density | From about 5 hits a bar to about 24, all four voices together |
+| Scale, Root | Eight scales, twelve keys |
+| Length | 1, 2 or 4 bars. Short on purpose: it's a place to start, and a loop can be built on |
+| Into | Which loop Keep fills |
+| Idea | Press: another number. Turn: the number next door |
+| Keep | To `/Loopsie/Ideas/Idea NNNN.wav`, then into the loop. Asks first if the loop has something in it |
+
+**An idea is a number and five dials, and nothing else.** There is no table of notes. What each of the four voices does on each sixteenth is worked out from the settings whenever it's asked for, by the picture and the sound alike (`SeedSynth::hit`), so the same settings are the same loop every time, bit for bit, however it's rendered. That's what makes it safe to move on: the idea two turns back is two turns back. It's also why an idea costs none of the Tracker's own memory beyond the four voices' state.
+
+**What it sounds like.** Four voices on a grid of sixteenths. The first is the anchor and favours the beat, the second fills in between, the other two wander. A step is a drum (a kick with a falling pitch, a hat of filtered noise, a short FM blip, a zap) or a note (a sine with a little FM, mostly plucked, the odd one left to ring) from the scale, two in five of them the root or fifth. Later bars are the first again with about one step in five changed, more in the last quarter-bar, which is where a fill goes. Now and then a hit comes as a burst of two to four inside its step. I can't hear it from here: what's checked is that it's sound, at a sensible level, not clipping, in the scale, and that the dials do what they say. Whether the ideas are any good is for ears and a Tracker.
+
+**It closes.** A loop cut from a synth clicks or loses its tails at the join. The synth goes round, so Keep runs it once unheard and writes the second time round, which starts with what was still ringing at the end of the first. The test measures the step across the join against the biggest step inside: at most a quarter of it, over 40 ideas.
+
+**Where it runs.** In the main loop, never in the audio interrupt: the page feeds what it makes to the same preview queue the sample browser plays files through, a few slices a pass, and writes the file the same way. It's 4 KB of loop memory for the slice and about 600 bytes of the Tracker's own. How long Keep takes on a Tracker isn't measured; in the simulator it's instant.
+
+It's made at the bar the loops are on, or in an empty project at the tempo. The preview starts when it starts: it isn't lined up with loops that are already playing, though the kept loop is.
+
 ## Samples: S.Load
 
 S.Load opens the card. It's the Tracker's Sample Loader in Loopsie's terms: a WAV from any folder becomes a loop, and the other loops keep playing while it loads.

@@ -31,7 +31,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 
 | Key | What it opens |
 | :--- | :--- |
-| S.Load | The sample browser |
+| S.Load | The sample browser. Again: **Ideas**, a loop made up by the Tracker to start from |
 | S.Play | Tape: speed, slice, wow, direction, source, what Rec records. **Shift + S.Play** solos the loop |
 | S.Edit | The loop editor: start, end, snap, zoom, name. **Spot** (key 7): the encoder scrolls all the loops, and **Rec** overdubs from the flag after a bar's lead-in |
 | S.Rec | Input: line or radio, gain, monitor, metronome, tempo, latency. Again: **Settings**: MIDI, **Rec waits** (recording starts on sound), the radio's **Region** and **Pedal CC** (a MIDI footswitch as Rec) |

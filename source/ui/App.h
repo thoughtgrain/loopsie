@@ -18,6 +18,7 @@
 #include "Pages.h"
 #include "Project.h"
 #include "Recorder.h"
+#include "SeedPage.h"
 #include "SongPage.h"
 #include "StepPages.h"
 #include "SystemPages.h"
@@ -96,6 +97,7 @@ class App
     EditPage edit_;
     TemplatePage templates_;
     ImportPage import_;
+    SeedPage seed_;
     NamePage name_;
     bool legendOff_ = false; // Shift was used with a control in this hold
     // Pattern held: the pads pick each loop's pattern, from any page. A tap (no pad in the

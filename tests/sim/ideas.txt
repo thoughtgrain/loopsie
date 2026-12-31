@@ -1,0 +1,21 @@
+# Ideas: Sample Load twice plays a made-up loop; Keep writes it to the card and loads it.
+wait 400
+press sampleload
+wait 300
+press sampleload
+wait 600
+screenshot ideas-1-page.png
+record 1500 ideas-preview.wav
+# All drums, then all notes: the picture changes and it keeps playing.
+press s1
+turn -50
+wait 600
+screenshot ideas-2-drums.png
+turn 100
+wait 600
+screenshot ideas-3-notes.png
+# Kept: two bars at 120 bpm into loop 1, and back on the Loops page.
+press s8
+wait 4000
+screenshot ideas-4-kept.png
+record 2000 ideas-loop.wav

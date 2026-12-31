@@ -12,6 +12,8 @@
 #           loops: the project saved afterwards has to hold them at the right lengths.
 # import.txt imports a tracker project: the loops rendered from it have to be on the card at
 #           their bar lengths.
+# ideas.txt plays a made-up loop, then keeps it: the WAV on the card has to be exactly two bars
+#           and the loop made from it has to sound.
 # locks.txt sets step locks, a scene and a song, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
@@ -38,6 +40,12 @@ mkdir -p "$out/tour/card"
 "$sim" --card "$out/locks.img" --headless --script "$here/locks.txt" --out "$out/locks"
 mkdir -p "$out/locks/card"
 "$sim" --extract-card "$out/locks.img" --to "$out/locks/card" >/dev/null
+
+"$sim" --make-card "$out/ideas.img" --from "$out/card" --size 64 >/dev/null
+mkdir -p "$out/ideas"
+"$sim" --card "$out/ideas.img" --headless --script "$here/ideas.txt" --out "$out/ideas"
+mkdir -p "$out/ideas/card"
+"$sim" --extract-card "$out/ideas.img" --to "$out/ideas/card" >/dev/null
 
 python3 "$here/make_samples.py" "$out/samples-card/Samples"
 "$sim" --make-card "$out/samples.img" --from "$out/samples-card" --size 64 >/dev/null
@@ -112,6 +120,15 @@ loaded(out + '/samples/card/Loopsie/06/track1.wav', 132300, 3)
 loaded(out + '/samples/card/Loopsie/06/track2.wav', 132300, 2)
 heard(out + '/samples/samples-preview.wav')
 heard(out + '/samples/samples-mix.wav')
+
+# Ideas: what was heard, the file Keep wrote (two bars at 120 bpm, to the frame), and the loop.
+import glob
+heard(out + '/ideas/ideas-preview.wav')
+kept = glob.glob(out + '/ideas/card/Loopsie/Ideas/Idea *.wav')
+ok = len(kept) == 1 and wave.open(kept[0]).getnframes() == 176400
+failed = failed or not ok
+print('%s ideas: %s' % ('ok  ' if ok else 'FAIL', 'one file of two bars' if ok else 'expected one file of 176400 frames, got %s' % kept))
+heard(out + '/ideas/ideas-loop.wav')
 
 # The load log the tour switched on: a header, then rows that all have the header's columns,
 # one of them after the mark, and loops showing as playing.
