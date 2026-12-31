@@ -548,7 +548,7 @@ How it works: a punch is one more layer in the same place the step locks are rea
 - While any track is live, the plain input monitor steps aside so the input isn't heard twice. A live track is the monitor: mute it and the input is silent. Once it holds a loop, the plain monitor comes back.
 - Clear the loop and the track is live again; the setting belongs to the track, is saved with the project and is part of a scene.
 - Nothing is kept for good, but the last bar is kept for the moment (see below).
-- The row shows the last four seconds of what the track put out, in amber, scrolling.
+- The row shows the last four seconds of what the lane put out, in amber, scrolling, **and behind it in grey what went in**. A lane has no recording to draw, and the amber alone only said it was making sound. The two together say what it's doing: grey standing clear of the amber is sound taken away (a gate shut, a band cut), amber with no grey behind it is sound added (a delay's repeats, a tail), and the two the same is a lane letting it through untouched. "What went in" is measured where the lane takes it, before its effects and before the source's fader or mute, so a loop turned right down to be heard only through its lanes still shows. The lane's corner names its two effects in full, in order ("Gate > Grain"), where a loop has its name.
 
 The rolling store costs a bar of memory per live track (about 350 KB at 120 bpm, out of the same pool the loops record into; a bar longer than 5.9 s is halved until it fits). It's taken when the track goes live and handed back when Live goes off or a take starts. It only feeds the Perform pads: the Tape and Grain knobs, the direction and the step locks still wait for a real loop.
 

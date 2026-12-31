@@ -453,6 +453,9 @@ void HomePage::refreshBars(Ui& ui)
             memmove(live_[i], live_[i] + 1, kBars - 1);
             live_[i][kBars - 1] =
               view.live.load() ? (uint8_t)(view.level.load() * (kLaneHeight / 2 - 1) / 255) : 0;
+            memmove(fed_[i], fed_[i] + 1, kBars - 1);
+            fed_[i][kBars - 1] =
+              view.live.load() ? (uint8_t)(view.fedLevel.load() * (kLaneHeight / 2 - 1) / 255) : 0;
         }
     }
     // At most one row is measured again per frame, and a take in progress a few times a
@@ -657,6 +660,31 @@ void HomePage::draw(Ui& ui)
             constexpr int kSlot = kLaneWidth / kBars;
             constexpr int kRadius16 = kSlot * 16 * 3 / 10, kRadius = (kRadius16 + 8) / 16;
             const int middle = waveY + kLaneHeight / 2;
+            // Behind it, in grey, what went into the effects. The two together are what the
+            // lane is doing: grey standing clear of the amber is sound taken away (a gate
+            // shut, a band cut), amber with no grey behind it is sound added (repeats, a
+            // tail), and amber that isn't where the grey was has been moved.
+            g.colour(colour::kMid);
+            if (ui.globals[kLaneStyle] == 2)
+            {
+                drawOutline(
+                  g, kWaveX, middle, kLaneWidth, kLaneHeight / 2 - 1, kLaneHeight / 2 - 1, fed_[i]);
+            }
+            else
+            {
+                // (Only the bars that show: one hidden behind a taller amber one would still
+                // count against the frame.)
+                g.beginLines(kRadius16);
+                for (int b = 0; b < kBars; b++)
+                {
+                    if (fed_[i][b] <= live_[i][b] || fed_[i][b] <= kRadius)
+                        continue;
+                    const int half = fed_[i][b] - kRadius;
+                    const int cx = kWaveX + (b * kLaneWidth + kLaneWidth / 2) / kBars;
+                    g.segment(cx, middle - half, cx, middle + half);
+                }
+                g.endLines();
+            }
             g.colour(muted ? colour::kMid : colour::kAmber);
             if (ui.globals[kLaneStyle] == 2)
             {
@@ -783,6 +811,27 @@ void HomePage::draw(Ui& ui)
                      ui.loopName[i],
                      ui.loopName[i][0] != 0 && which[0] != 0 ? "  " : "",
                      which);
+            if (live)
+            {
+                // An effect lane has no tape to name, so the label says what it is: its two
+                // effects in full, in the order the sound goes through them.
+                const uint8_t one = ui.params[i][kFx1Type] % kFxKindCount;
+                const uint8_t two = ui.params[i][kFx2Type] % kFxKindCount;
+                if (one != kFxOff && two != kFxOff)
+                    snprintf(label, sizeof(label), "%s > %s", kFxNames[one], kFxNames[two]);
+                else
+                    snprintf(label,
+                             sizeof(label),
+                             "%s",
+                             one != kFxOff ? kFxNames[one]
+                                           : (two != kFxOff ? kFxNames[two] : "No effect"));
+                // And a key to the two colours, at the lane's other corner.
+                const int outAt = kWaveX + kLaneWidth - g.textWidth(kFontRegular12, "out") - 4;
+                g.colour(muted ? colour::kMid : colour::kAmber);
+                g.text(kFontRegular12, outAt, y + 4, "out");
+                g.colour(colour::kMid);
+                g.text(kFontRegular12, outAt - g.textWidth(kFontRegular12, "in") - 10, y + 4, "in");
+            }
             if (label[0] != 0)
             {
                 const int wide = g.textWidth(kFontRegular12, label) + 12;

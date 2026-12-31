@@ -3026,6 +3026,19 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 // grains to work on.
                 if (!t.grainFrozen)
                     writeRing(t, srcL, srcR);
+                // What went in, for the Loops page to draw behind what comes out: an effect
+                // lane's picture is the difference between the two. Every fourth sample of
+                // one side is plenty for a meter.
+                float fedPeak = 0.0f;
+                for (int i = 0; i < kBlock; i += 4)
+                {
+                    const float m = srcL[i] < 0.0f ? -srcL[i] : srcL[i];
+                    if (m > fedPeak)
+                        fedPeak = m;
+                }
+                const uint8_t fedMeter = (uint8_t)(fedPeak >= 1.0f ? 255 : fedPeak * 255.0f);
+                if (fedMeter > t.fedMeter)
+                    t.fedMeter = fedMeter;
                 const bool held = (t.punched & kTapePunches) != 0;
                 const bool grains = t.grainsActive != 0;
                 // One block more than the pad is held puts the head back on the input, and
@@ -3782,6 +3795,8 @@ void Engine::publish()
         v.position.store((uint32_t)(t.head >> 32), std::memory_order_relaxed);
         v.level.store(t.meter, std::memory_order_relaxed);
         t.meter = (uint8_t)(t.meter - (t.meter >> 4) - (t.meter ? 1 : 0));
+        v.fedLevel.store(t.fedMeter, std::memory_order_relaxed);
+        t.fedMeter = (uint8_t)(t.fedMeter - (t.fedMeter >> 4) - (t.fedMeter ? 1 : 0));
         v.undo.store(t.undoValid ? (t.undone ? 2 : 1) : 0, std::memory_order_relaxed);
         v.muted.store(t.muted, std::memory_order_relaxed);
         v.step.store(t.stepNow, std::memory_order_relaxed);

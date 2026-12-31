@@ -1818,6 +1818,33 @@ void testDelayAndEffectLanes()
         CHECK(tail > 20.0 && after == 0.0);
     }
 
+    // The Loops page draws what went into a lane behind what comes out of it. A lane with a
+    // gate shut on it still reports what it was given, and a lane given nothing reports none.
+    {
+        Rig rig;
+        rig.amplitude = 6000.0;
+        rig.hz = 220.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        rig.press(Engine::kRecord, 0);
+        rig.run(40);
+        rig.hz = 0.0;
+        rig.press(Engine::kSetParam, 0, kLevel, 0); // its fader down: the lane still gets it
+        rig.press(Engine::kSetParam, 2, kTapeLive, kSourceLoop1);
+        rig.press(Engine::kSetParam, 2, kFx1Type, kFxGate);
+        rig.press(Engine::kSetParam, 2, kFx2Type, kFxOff);
+        rig.press(Engine::kSetParam, 2, kGateThreshold, 100);
+        rig.press(Engine::kSetParam, 2, kGateDepth, 100);
+        rig.press(Engine::kSetParam, 3, kTapeLive, kSourceLoop1 + 1); // of loop 2, which is empty
+        rig.run(400);
+        const int in = rig.engine->track(2).fedLevel.load(),
+                  out = rig.engine->track(2).level.load();
+        const int idle = rig.engine->track(3).fedLevel.load();
+        printf("  a gated lane: %d in, %d out; a lane of an empty loop: %d in\n", in, out, idle);
+        CHECK(in > 30 && out < in / 4 && idle == 0);
+        CHECK(rig.engine->track(0).fedLevel.load() == 0); // a loop isn't a lane
+    }
+
     // A lane that follows loop 1 plays loop 1 through itself and nothing of loop 2.
     {
         auto lane = [](int source, bool muteOne, bool muteTwo)

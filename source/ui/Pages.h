@@ -84,6 +84,7 @@ class HomePage final : public Page
     uint32_t builtMs_[kTracks] = {};
     uint8_t style_ = 0xFF;              // the lane style the rows were last measured for
     uint8_t live_[kTracks][kBars] = {}; // a live track's last few seconds of level
+    uint8_t fed_[kTracks][kBars] = {};  // and of what went into its effects
     uint32_t liveMs_ = 0;
 
     uint8_t* bits_ = nullptr;

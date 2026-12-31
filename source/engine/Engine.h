@@ -41,6 +41,7 @@ struct TrackView
     std::atomic<uint32_t> position{ 0 }; // where the tape head reads
     std::atomic<uint32_t> peakSerial{ 0 }; // changes whenever the waveform peaks did
     std::atomic<uint8_t> level{ 0 };     // output meter, 0..255
+    std::atomic<uint8_t> fedLevel{ 0 };  // a live lane: what went into its effects, 0..255
     std::atomic<uint8_t> undo{ 0 };      // 0 nothing, 1 can undo, 2 can redo
     std::atomic<bool> muted{ false };
     std::atomic<bool> closing{ false };  // recording on to the bar line
@@ -395,6 +396,7 @@ class Engine
 
         uint8_t peakNow = 0;
         uint8_t meter = 0;
+        uint8_t fedMeter = 0; // a live lane: what went into its effects
 
         // chain
         // The modulators' links as a short list, rebuilt when one changes, and what they
