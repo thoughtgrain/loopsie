@@ -12,7 +12,7 @@ Loopsie is a four-loop looper firmware for the **original Polyend Tracker** only
 - **Effect lanes.** The Tape page's Source knob can now name one loop (Loop 1 to Loop 4), so an empty lane plays that loop through its own effects, level, pan and sends. On the Loops page, Shift + a row's Play pad sets it in one press. A lane can follow another effect lane too, which puts them in a row: loop 1 into lane 2 into lane 3.
 - **An effect lane shows what it's doing**: what goes in, in grey, behind what comes out, in amber, with its two effects named on the lane.
 
-The delay lines and slices take about 6 s out of the recording time.
+The delay lines and slices take about 6 s of the 3 min 10 s of audio held in memory (the **mem** figure in the top bar). Loops longer than memory still go to the card, so this doesn't shorten what you can record.
 
 ## Install
 

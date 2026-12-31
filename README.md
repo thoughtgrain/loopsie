@@ -285,7 +285,7 @@ I made it as cheap as a delay gets, because four of them have to fit beside ever
 - **One pole of Tone in the feedback**, so each repeat is darker than the last.
 - **Not modulatable on Time**, for the same reason. Feedback, Tone and Mix are.
 
-The line is 32,768 frames (0.74 s) of 16-bit, so 64 KB a loop, and it comes out of the loop memory, not the Tracker's 256 KB: all four cost about 1.5 s of recording time out of 190. A time longer than the line (1 bar below 81 bpm, say) is halved until it fits, which keeps it in time. Mix starts at 0, like every effect here: nothing until you turn it up. At 50 it's the loop and its repeats alike; at 100 it's the repeats alone, which is what you want on a lane that follows another loop. A loop that's stopped runs on until its repeats have died away, and taking Delay out of the slot empties the line.
+The line is 32,768 frames (0.74 s) of 16-bit, so 64 KB a loop, and it comes out of the loop memory, not the Tracker's 256 KB: all four cost about 1.5 s of the 190 s of audio that fits in memory. A time longer than the line (1 bar below 81 bpm, say) is halved until it fits, which keeps it in time. Mix starts at 0, like every effect here: nothing until you turn it up. At 50 it's the loop and its repeats alike; at 100 it's the repeats alone, which is what you want on a lane that follows another loop. A loop that's stopped runs on until its repeats have died away, and taking Delay out of the slot empties the line.
 
 By `make cost` four loops with Delay are 37 % of a block, against 35 % for Chorus and 28 % for Fold. I'd guessed it would be less than Chorus, and it isn't: the arithmetic is tiny, but its read and write a sample are in the SDRAM, and that's where the time goes (1,536 SDRAM accesses a block against 512).
 
@@ -345,7 +345,9 @@ By `make cost`, four loops with each alone (plain Fold is 28 %):
 
 F shift was 60 % as I first wrote it, which isn't a small effect. Two changes got it to 36 % with the same output to the last digit of the test: the all-pass chains only ever look two samples back, so odd and even samples can be two separate histories and nothing needs shuffling along; and the sine and cosine come from turning a point round a circle (four multiplies) where they were worked out afresh each sample.
 
-With 22 effects the user presets no longer fit comfortably in the Tracker's own 256 KB: eight slots a kind at 35 bytes is 6 KB. They've moved to the loop memory, where 6 KB is a seventh of a second of recording. All the delay lines and slices together now take about 6 s of recording time.
+With 22 effects the user presets no longer fit comfortably in the Tracker's own 256 KB: eight slots a kind at 35 bytes is 6 KB. They've moved to the loop memory, where 6 KB is a seventh of a second of audio. All the delay lines and slices together now take about 6 s of the 190 s that fits in memory.
+
+That isn't 6 s off how long I can record: loops that outgrow memory go to the card, and a loop can still run 6 min 20 s. It's 6 s less held in memory at once (the **mem** figure in the top bar), so the card starts being used that much sooner, and jumps and grains reach that much less of a long loop without a gap. Only with the card's working files unavailable, when the figure reads **left**, is it recording time.
 
 ### Presets
 
@@ -623,7 +625,7 @@ The copy lands on exactly the frames it's a copy of. The engine writes a resampl
 
 **When the take closes, the loops it took down are stopped.** This used to leave them playing, on the argument that which to drop is a musical choice. I changed my mind for two reasons: for a few bars everything was playing twice, which is never what a bounce is for, and a stopped loop is the only kind whose effects stop costing anything (a muted one still runs them). So bouncing is now also the way out when the load is high. The originals aren't touched: Play starts any of them again, and a bounce I don't like is one Clear away.
 
-**The same press again clears them.** Shift + Rec on the loop that has the bounce clears the loops it stopped, the ones still stopped, and gives their recording time back. That one can't be undone, which is why it's a second press and why a loop I've started again is left alone.
+**The same press again clears them.** Shift + Rec on the loop that has the bounce clears the loops it stopped, the ones still stopped, and gives their memory back. That one can't be undone, which is why it's a second press and why a loop I've started again is left alone.
 
 Recording a bounce by hand (Rec from set to Loops, and Rec) stops and clears nothing, as before.
 

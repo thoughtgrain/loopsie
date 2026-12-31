@@ -11,6 +11,8 @@ import shotLoops from "../assets/looper/45-three-loops.png";
 import shotDub from "../assets/looper/139-half-speed-dub.png";
 import shotSpot from "../assets/looper/135-spot.png";
 import shotFilter from "../assets/looper/71-filter.png";
+import shotLanes from "../assets/looper/170-effect-lanes.png";
+import shotComb from "../assets/looper/171-comb.png";
 import shotSends from "../assets/looper/61-strip-sends.png";
 import shotSteps from "../assets/looper/160-chance.png";
 import shotScenes from "../assets/looper/104-morph.png";
@@ -31,7 +33,9 @@ const features: Feature[] = [
   { group: "note", wide: true, title: "Four loops, one bar clock", body: "Record, overdub, undo and redo on four loops that stay in step. Long loops stream from the SD card, so a loop can run for minutes.", doc: "first-song/record/", shot: shotLoops, alt: "The Loops page: three loops playing, a drum break, a plucked line and chords, each drawn as its waveform with a playhead, and a fourth lane empty." },
   { group: "note", title: "Sound on sound", body: "Overdub at any tape speed, forwards or backwards. Layer at half speed, turn the speed back up, and the layer comes back an octave higher.", doc: "first-song/layers/", shot: shotDub, alt: "The Tape page with the speed at x0.50 and loop 1 marked Dub in red." },
   { group: "note", title: "Overdub from a spot", body: "Scroll through all the loops with the encoder, drop a flag, and record from there after a bar's count-in, or when the input is heard.", doc: "first-song/layers/", shot: shotSpot, alt: "The Edit page: a drum loop's waveform with a red flag a quarter of the way in, and the hint Rec: overdub from the spot." },
-  { group: "instr", wide: true, title: "Two effects a loop", body: "Filter, drive, lo-fi, echo, grain, ring and more in two slots on every loop, each with a picture of what it's doing to the sound. Four modulators a loop can move any knob.", doc: "first-song/effects/", shot: shotFilter, alt: "The FX 1 page: a low-pass filter's response curve above its cutoff and resonance bars, each with an amber mark showing a modulator moving it." },
+  { group: "instr", wide: true, title: "Two effects a loop, from 22", body: "Filter, grain, drive, delay, phaser, gate, stutter and more in two slots on every loop, each with a picture of what it's doing to the sound. Four modulators a loop can move any knob, and a meter in the top bar shows how much the Tracker has left.", doc: "first-song/effects/", shot: shotFilter, alt: "The FX 1 page: a low-pass filter's response curve above its cutoff and resonance bars, each with an amber mark showing a modulator moving it." },
+  { group: "instr", wide: true, title: "Effect lanes", body: "An empty loop can play another loop through its own effects. Record one loop, point the other three at it, and give each a different pair: or run them one into the next, as a chain. Each lane draws what goes in, in grey, behind what comes out, in amber.", doc: "first-song/play/#what-an-effect-lane-shows", shot: shotLanes, alt: "The Loops page: a drum break on loop 1 and three effect lanes of it. The Delay lane has amber repeats between the hits, the Gate lane has grey where quiet parts were shut out, and the third passes the loop through unchanged." },
+  { group: "instr", title: "The odd ones", body: "A comb that rings drums at a note, a frequency shifter, vinyl crackle, bit flipping, an octave fuzz, auto-pan in time with the bar, and a tape stop that slows the loop to a halt.", doc: "first-song/effects/", shot: shotComb, alt: "The FX 1 page with Comb chosen: a picture of the note it rings at and its harmonics, above Note, Feedback, Tone and Mix bars with the note set to A2." },
   { group: "instr", title: "Echo, Space and Clouds", body: "Three sends shared by every loop. The third can be Mutable Instruments' Clouds, granular texture and all.", doc: "first-song/shared/", shot: shotSends, alt: "The Mix page: level, pan, and Echo, Space and Mod send bars for a loop, beside the four loops' level meters." },
   { group: "fx1", title: "Steps, chance and patterns", body: "Eight steps of note, slice and effect locks on every loop, each firing every time or only some of the time, with eight patterns to switch between or run through.", doc: "first-song/steps/", shot: shotSteps, alt: "The Note page: eight steps for each of the four loops, with step 3 of loop 1 holding a note lock that fires 50% of the time." },
   { group: "fx1", wide: true, title: "Scenes that morph", body: "A scene holds the whole state: every knob, every pattern, what's muted. Go from one to the next on the clock or by hand with the dial, and chain them on the song page.", doc: "first-song/scenes/", shot: shotScenes, alt: "The Scenes page: eight slots with two stored, what each loop has switched on in each, and the hint Morph: a scene glides in over 2 bars." },
@@ -64,7 +68,7 @@ const lanes = [
   <head>
     <Head
       title="Loopsie · A four-loop looper for the original Polyend Tracker"
-      description="Loopsie is a looper firmware for the original Polyend Tracker: four loops, two effects each, sound-on-sound overdubs, step locks, scenes and a song page."
+      description="Loopsie is a looper firmware for the original Polyend Tracker: four loops, two effects each from 22, effect lanes, sound-on-sound overdubs, step locks, scenes and a song page."
     />
   </head>
   <body>
