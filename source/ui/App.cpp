@@ -789,7 +789,26 @@ void App::follow(int track)
     bool any = false;
     for (int t = 0; t < ui_.trackCount(); t++)
     {
-        if (t == track || engine_.track(t).length.load() == 0)
+        if (t == track)
+            continue;
+        // A recorded loop, or another effect lane, which puts the two in a row: unless that
+        // lane's own row comes back to this one, which the engine would leave silent.
+        bool can = engine_.track(t).length.load() != 0;
+        if (!can && ui_.params[t][kTapeLive] >= kSourceLoop1 &&
+            engine_.track(t).state.load() == TrackState::kEmpty)
+        {
+            int at = t;
+            can = true;
+            for (int hops = 0; hops < kTracks && can; hops++)
+            {
+                if (ui_.params[at][kTapeLive] < kSourceLoop1 ||
+                    engine_.track(at).length.load() != 0)
+                    break;
+                at = ui_.params[at][kTapeLive] - kSourceLoop1;
+                can = at != track && hops < kTracks - 1;
+            }
+        }
+        if (!can)
             continue;
         any = true;
         if (t > now && next < 0)
@@ -801,7 +820,12 @@ void App::follow(int track)
     else if (next < 0)
         snprintf(text, sizeof(text), "Loop %d follows nothing", track + 1);
     else
-        snprintf(text, sizeof(text), "Loop %d: loop %d through its effects", track + 1, next + 1);
+        snprintf(text,
+                 sizeof(text),
+                 "Loop %d: %s %d through its effects",
+                 track + 1,
+                 engine_.track(next).length.load() != 0 ? "loop" : "lane",
+                 next + 1);
     if (any)
         ui_.setParam(track, kTapeLive, next < 0 ? 0 : kSourceLoop1 + next);
     ui_.say(text);

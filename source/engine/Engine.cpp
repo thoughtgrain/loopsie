@@ -2748,8 +2748,8 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     bool mixed[kTracks] = {};
     // Tracks with no loop that play the other loops through their own effects (Source). They
     // hear what each loop last put out: this block's for the loops before them, the block
-    // before's for the ones after. A track fed this way isn't fed on to another, or two of
-    // them would feed each other round in a ring.
+    // before's for the ones after. A track fed by them all isn't fed on to another, or two
+    // of them would feed each other round in a ring.
     bool fed[kTracks] = {};
     bool feeding = false;
     for (int index = 0; index < activeTracks(); index++)
@@ -2757,6 +2757,27 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         fed[index] = params_[index][kTapeLive].load(std::memory_order_relaxed) >= kSourceLoops &&
                      tracks_[index].state == TrackState::kEmpty;
         feeding = feeding || fed[index];
+    }
+    // The exception: a lane that follows one loop by name may follow a lane that is itself fed,
+    // which is what puts effect lanes in a row (loop 1 into lane 2 into lane 3). Only when
+    // following the names back ends at something that isn't a lane in the row again: a ring of
+    // lanes (2 follows 3, 3 follows 2) would feed back for ever, so there the link is dropped.
+    bool through[kTracks] = {};
+    for (int index = 0; index < activeTracks(); index++)
+    {
+        int at = index;
+        for (int hops = 0; hops < kTracks; hops++)
+        {
+            const int source = params_[at][kTapeLive].load(std::memory_order_relaxed);
+            if (!fed[at] || source < kSourceLoop1)
+            {
+                through[index] = true; // the row ends at a loop, or at a lane fed by them all
+                break;
+            }
+            at = source - kSourceLoop1;
+            if (at == index || at >= activeTracks())
+                break;
+        }
     }
 
     for (int index = 0; index < kTracks; index++)
@@ -2965,7 +2986,10 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                     }
                     for (int other = 0; other < kTracks; other++)
                     {
-                        if (other == index || fed[other] || (only >= 0 && other != only))
+                        if (other == index || (only >= 0 && other != only))
+                            continue;
+                        // A fed lane is heard only by a lane that names it, and not in a ring.
+                        if (fed[other] && !(only == other && through[index]))
                             continue;
                         for (int i = 0; i < kBlock; i++)
                         {

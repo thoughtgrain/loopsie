@@ -1842,6 +1842,69 @@ void testDelayAndEffectLanes()
         CHECK(one == oneWithoutTwo); // loop 2 has no part in it
         CHECK(oneMuted == 0.0 && itself == 0.0);
     }
+
+    // Lanes in a row: loop 1 into lane 2 into lane 3. And a ring of lanes is silent, not a howl.
+    {
+        // sources: what lanes 2, 3 and 4 follow (0 = nothing). Heard: only the last lane set.
+        auto row = [](int two, int three, int four, int muted, bool second)
+        {
+            Rig rig;
+            rig.amplitude = 3000.0;
+            rig.hz = 220.0;
+            rig.press(Engine::kRecord, 0);
+            rig.run(345);
+            rig.press(Engine::kRecord, 0);
+            rig.run(40);
+            rig.hz = 0.0;
+            const int sources[3] = { two, three, four };
+            int last = 0;
+            for (int n = 0; n < 3; n++)
+                last = sources[n] != 0 ? n + 1 : last;
+            for (int t = 0; t < 4; t++)
+            {
+                rig.press(Engine::kSetParam, t, kFx1Type, kFxOff);
+                rig.press(Engine::kSetParam, t, kFx2Type, kFxOff);
+                rig.press(Engine::kSetParam, t, kLevel, t == last ? 80 : 0);
+                if (t > 0 && sources[t - 1] != 0)
+                    rig.press(Engine::kSetParam, t, kTapeLive, kSourceLoop1 + sources[t - 1] - 1);
+                rig.run(2);
+            }
+            if (second)
+            {
+                // The middle lane halves it: the end of the row hears the lane, not the loop.
+                rig.press(Engine::kSetParam, 1, kFx1Type, kFxFilter);
+                rig.press(Engine::kSetParam, 1, kFilterCutoff, 0);
+            }
+            if (muted >= 0)
+                rig.press(Engine::kMute, muted);
+            rig.run(400);
+            rig.keep = true;
+            rig.run(300);
+            double most = 0.0;
+            for (int16_t v : rig.out)
+                most = fabs((double)v) > most ? fabs((double)v) : most;
+            CHECK(most < 32767.0);
+            return rmsOf(rig.out);
+        };
+        const double direct = row(1, 0, 0, -1, false);  // lane 2 of loop 1
+        const double chained = row(1, 2, 0, -1, false); // lane 3 of lane 2 of loop 1
+        const double three = row(1, 2, 3, -1, false);   // and lane 4 of lane 3
+        const double filtered = row(1, 2, 0, -1, true); // lane 2's filter is in the row
+        const double middleMuted = row(1, 2, 0, 1, false);
+        const double ring = row(3, 2, 0, -1, false);    // 2 follows 3, 3 follows 2
+        const double offRing = row(3, 2, 3, -1, false); // 4 follows a lane in a ring
+        printf("  row: direct %.1f, two %.1f, three %.1f, filtered %.1f, ring %.1f\n",
+               direct,
+               chained,
+               three,
+               filtered,
+               ring);
+        CHECK(direct > 100.0);
+        CHECK(fabs(chained - direct) < direct * 0.02 && fabs(three - direct) < direct * 0.02);
+        CHECK(filtered < direct * 0.5);
+        CHECK(middleMuted == 0.0);
+        CHECK(ring == 0.0 && offRing == 0.0);
+    }
 }
 
 void testClouds()

@@ -5,7 +5,7 @@ Loopsie is a four-loop looper firmware for the **original Polyend Tracker** only
 ## New in build 41
 
 - **Delay**, a ninth effect for a loop's two slots: Time (1/16 to 1 bar), Feedback, Tone, Mix. It's mono and deliberately simple, so every loop can have its own. The shared Echo send is still there.
-- **Effect lanes.** The Tape page's Source knob can now name one loop (Loop 1 to Loop 4), so an empty lane plays that loop through its own effects, level, pan and sends. On the Loops page, Shift + a row's Play pad sets it in one press.
+- **Effect lanes.** The Tape page's Source knob can now name one loop (Loop 1 to Loop 4), so an empty lane plays that loop through its own effects, level, pan and sends. On the Loops page, Shift + a row's Play pad sets it in one press. A lane can follow another effect lane too, which puts them in a row: loop 1 into lane 2 into lane 3.
 
 The four delay lines take about 1.5 s out of the recording time.
 
