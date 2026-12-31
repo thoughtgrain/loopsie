@@ -25,13 +25,20 @@ class UserPresets
 {
   public:
     static constexpr int kSlots = 8;
-    void init(FileSystem* fs) { fs_ = fs; }
+    // The table lives in the loop memory, not the Tracker's own: it grows with every kind of
+    // effect (280 bytes each), and the Tracker's 256 KB is the scarce kind.
+    static constexpr uint32_t kBytes = kFxKindCount * kSlots * sizeof(UserPreset);
+    void init(FileSystem* fs, uint8_t* memory)
+    {
+        fs_ = fs;
+        slot_ = reinterpret_cast<UserPreset(*)[kSlots]>(memory);
+    }
     void load();
     bool save();
     UserPreset& at(int kind, int slot) { return slot_[kind % kFxKindCount][slot % kSlots]; }
 
   private:
     FileSystem* fs_ = nullptr;
-    UserPreset slot_[kFxKindCount][kSlots] = {};
+    UserPreset (*slot_)[kSlots] = nullptr; // [kFxKindCount][kSlots]
 };
 } // namespace looper

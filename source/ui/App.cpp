@@ -1,4 +1,5 @@
 #include "App.h"
+#include <cstdlib>
 
 #include "Platform.h"
 
@@ -40,6 +41,9 @@ App::App()
     memset(ledShadow_, kNoLed, sizeof(ledShadow_));
 }
 
+// How long a block of audio has to be ready: 2.9 ms.
+constexpr uint32_t kBlockUs = (uint32_t)((float)kBlock * 1000000.0f / kSampleRate);
+
 void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
 {
     // The first slice of the loop memory is working room for the screen: decompressing the
@@ -56,7 +60,10 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
                                   ((SampleFile::kWorkBytes + BrowserPage::kMemoryBytes + 3) & ~3u) +
                                   Project::kTextBytes + Recorder::kWorkBytes +
                                   ((ImportPage::kWorkBytes + 3) & ~3u);
-    engine_.init(memory + scratchBytes, bytes - scratchBytes);
+    // And last, the effect presets of your own.
+    const uint32_t presetBytes = (UserPresets::kBytes + 3) & ~3u;
+    userPresets_.init(platform->getFileSystem(), memory + scratchBytes);
+    engine_.init(memory + scratchBytes + presetBytes, bytes - scratchBytes - presetBytes);
     // And the tracker import's: its instruments, a window on a sample, a block of output.
     import_.init(&project_,
                  platform->getFileSystem(),
@@ -73,6 +80,7 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     edit_.init(&home_);
 
     ui_.engine = &engine_;
+    ui_.blockUs = kBlockUs;
     ui_.gfx = &gfx_;
     ui_.platform = platform;
     midi_.init(&ui_);
@@ -93,7 +101,6 @@ void App::init(Platform* platform, uint8_t* memory, uint32_t bytes)
     browser_.init(&project_, &sample_, browse + SampleFile::kWorkBytes);
     project_.init(
       &ui_, platform->getFileSystem(), &pager_, &sample_, reinterpret_cast<char*>(projectText));
-    userPresets_.init(platform->getFileSystem());
     userPresets_.load();
     machine_.init(platform->getFileSystem());
     machine_.load(ui_);
@@ -133,7 +140,6 @@ void App::event(EventKind kind, uint8_t index)
 
 namespace
 {
-constexpr uint32_t kBlockUs = (uint32_t)((float)kBlock * 1000000.0f / kSampleRate);
 }
 
 void App::render(const int16_t* input, int16_t* left, int16_t* right)
@@ -144,7 +150,16 @@ void App::render(const int16_t* input, int16_t* left, int16_t* right)
     engine_.render(input, left, right);
     if (timer != nullptr)
     {
+#ifdef LOOPER_SIM
+        // The simulator's blocks take no time at all. LOOPSIE_LOAD=90 pretends they take 90 %
+        // of one, which is the only way to see the meter, the warnings and the load guard
+        // without a Tracker. Never in the firmware.
+        static const char* const pretend = getenv("LOOPSIE_LOAD");
+        const uint32_t took =
+          pretend != nullptr ? kBlockUs * (uint32_t)atoi(pretend) / 100 : timer->micros() - before;
+#else
         const uint32_t took = timer->micros() - before;
+#endif
         audioSum_ += took - (audioSum_ >> 6); // a running average over 64 blocks, times 64
         ui_.audioUs.store(audioSum_ >> 6, std::memory_order_relaxed);
         if (took > ui_.audioPeakUs.load(std::memory_order_relaxed))
@@ -379,10 +394,52 @@ void App::powerButton(int down)
     gPower.store(down ? 1 : 2);
 }
 
+// The load guard works in the audio interrupt and can't talk. Here, in the main loop, is where
+// it's noticed: the first time it has to take something away, the top bar says so and says
+// the way out, and the Loops page marks the loop carrying the most until it's all back.
+void App::watchLoad()
+{
+    const bool eased = engine_.lean() > 0 || engine_.ringBands() < Ring::kBands ||
+                       engine_.grainCeiling() < kGrainPool / 2;
+    if (!eased)
+    {
+        // (Held for a few seconds after, so the mark doesn't flicker as the guard works.)
+        if (ui_.easedMs != 0 && ui_.nowMs - ui_.easedMs > 4000)
+            ui_.easedMs = 0;
+        return;
+    }
+    int most = 0;
+    bool room = false;
+    ui_.heaviest = -1;
+    for (int t = 0; t < ui_.trackCount(); t++)
+    {
+        const TrackState state = engine_.track(t).state.load();
+        room = room || (state == TrackState::kEmpty && ui_.params[t][kTapeLive] == 0);
+        const int weight = state == TrackState::kStopped ? 0 : loopWeight(ui_.params[t]);
+        if (weight > most)
+        {
+            most = weight;
+            ui_.heaviest = (int8_t)t;
+        }
+    }
+    // Said when it starts, and no more than every twenty seconds while it goes on.
+    if (ui_.easedMs == 0 || ui_.nowMs - saidLoadMs_ > 20000)
+    {
+        if (saidLoadMs_ == 0 || ui_.nowMs - saidLoadMs_ > 20000)
+        {
+            ui_.say(room ? "Load high: Shift + Rec on an empty loop bounces these"
+                         : "Load high: take an effect off the loop marked !");
+            saidLoadMs_ = ui_.nowMs | 1;
+        }
+    }
+    ui_.easedMs = ui_.nowMs | 1;
+}
+
 void App::update()
 {
     ui_.nowMs = ui_.platform->getTimer()->millis();
     engine_.service();
+    watchLoad();
     // Before anything edits them this pass: a scene launch or a cleared track changed the
     // knobs and locks on the audio side.
     const uint32_t serial = engine_.view().settingsSerial.load();
@@ -753,7 +810,31 @@ void App::bounce(int track)
             other.length.load() > longest)
             longest = other.length.load();
     }
-    if (engine_.track(track).state.load() != TrackState::kEmpty)
+    if (bounced_[track] != 0 && engine_.track(track).state.load() != TrackState::kEmpty)
+    {
+        // Again, on the loop that has the bounce: the loops it took down are cleared, the
+        // ones still stopped. That gives their memory back, and there's no undoing it.
+        int cleared = 0;
+        for (int t = 0; t < ui_.trackCount(); t++)
+        {
+            if ((bounced_[track] & 1 << t) != 0 &&
+                engine_.track(t).state.load() == TrackState::kStopped)
+            {
+                engine_.post(Engine::kClear, (uint8_t)t);
+                cleared++;
+            }
+        }
+        bounced_[track] = 0;
+        char text[56];
+        snprintf(text,
+                 sizeof(text),
+                 cleared != 0 ? "Cleared the %d bounced loop%s"
+                              : "Those loops are playing again: left alone",
+                 cleared,
+                 cleared == 1 ? "" : "s");
+        ui_.say(text);
+    }
+    else if (engine_.track(track).state.load() != TrackState::kEmpty)
         ui_.say("Bounce needs an empty loop: Shift + its Rec pad");
     else if (longest == 0 || bar == 0 || !all.running.load())
         ui_.say("Nothing is playing to bounce");
@@ -945,6 +1026,31 @@ void App::updateLeds()
         {
             ui_.setParam(t, kRecordFrom, bounceFrom_[t] - 1);
             bounceFrom_[t] = 0;
+            // The take has closed: what it recorded is now playing twice, once as itself and
+            // once in the bounce. The loops it took down are stopped, which is also what
+            // gets their effects off the processor. Play starts any of them again.
+            bounced_[t] = 0;
+            for (int other = 0; other < ui_.trackCount(); other++)
+            {
+                const TrackState theirs = engine_.track(other).state.load();
+                if (other != t &&
+                    (theirs == TrackState::kPlaying || theirs == TrackState::kOverdubbing))
+                {
+                    if (theirs == TrackState::kOverdubbing)
+                        engine_.post(Engine::kRecord, (uint8_t)other);
+                    engine_.post(Engine::kPlayStop, (uint8_t)other);
+                    bounced_[t] = (uint8_t)(bounced_[t] | 1 << other);
+                }
+            }
+            if (bounced_[t] != 0)
+            {
+                char text[60];
+                snprintf(text,
+                         sizeof(text),
+                         "Loop %d has the others, now stopped. Again clears them",
+                         t + 1);
+                ui_.say(text);
+            }
         }
     }
     if (powerOffMs_ != 0)
@@ -1074,6 +1180,13 @@ void App::drawTopBar()
             gfx_.colour(colour::kAmber);
             gfx_.text(kFontRegular14, 470, 6, "Stopped");
         }
+        // How much of a block the audio is taking: a short bar, grey while there's room,
+        // amber from where the load guard starts watching and red from where it acts.
+        const int load = ui_.loadPercent();
+        gfx_.colour(colour::kDim);
+        gfx_.rect(540, 12, 40, 4);
+        gfx_.colour(load >= 85 ? colour::kRed : (load >= 65 ? colour::kAmber : colour::kMid));
+        gfx_.rect(540, 10, (load > 100 ? 100 : load) * 40 / 100, 8);
         const unsigned tempo = view.tempoTenths.load();
         snprintf(text, sizeof(text), "%u.%u", tempo / 10, tempo % 10);
         gfx_.colour(colour::kText);

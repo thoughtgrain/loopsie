@@ -34,6 +34,13 @@ enum Device : uint8_t
     kDevStutter,
     kDevPhaser,
     kDevWidth,
+    kDevShift,
+    kDevComb,
+    kDevVinyl,
+    kDevAutoPan,
+    kDevBits,
+    kDevOctave,
+    kDevTapeStop,
     kDeviceCount
 };
 
@@ -172,6 +179,26 @@ enum Param : uint8_t
     kPhaserMix,
     kWidthAmount, // 0 mono, 50 as it is, 100 twice as wide
     kWidthMono,   // the bottom of the loop to the middle: 0 off, up to 500 Hz
+    // Seven more small ones.
+    kShiftAmount, // Freq shift: 50 none; every pitch down or up by the same number of Hz
+    kShiftMix,
+    kCombNote, // 0..48 semitones up from A1 (55 Hz): the pitch the comb rings at
+    kCombFeedback,
+    kCombTone,
+    kCombMix,
+    kVinylCrackle,
+    kVinylHiss,
+    kVinylTone,
+    kPanDepth, // Auto-pan
+    kPanRate,  // 0..5: a turn every bar, 1/2, 1/4, 1/8, 1/16, 1/32
+    kPanShape, // 0 sine, 1 square (side to side), 2 random (a new place every turn)
+    kBitsBit,  // Bit flip: 0..11, from the sample's second-highest bit down
+    kBitsMode, // 0 flip it, 1 clear it, 2 set it
+    kBitsMix,
+    kOctaveAmount,
+    kOctaveTone,
+    kTapeStopHold, // 1: the tape slows to a stop; back to 0, it spins up again
+    kTapeStopTime, // 0..4: how long it takes to stop, 1/16 bar to 1 bar
     kParamCount
 };
 
@@ -234,6 +261,20 @@ inline bool modulatable(Param id)
         case kPhaserFeedback:
         case kPhaserMix:
         case kWidthAmount:
+        // (Two switches here on purpose: a square modulator in time with the bar on a Hold is
+        // a stutter or a tape stop on the beat.)
+        case kStutterHold:
+        case kTapeStopHold:
+        case kShiftAmount:
+        case kShiftMix:
+        case kCombNote:
+        case kCombFeedback:
+        case kCombMix:
+        case kVinylCrackle:
+        case kVinylHiss:
+        case kPanDepth:
+        case kBitsMix:
+        case kOctaveAmount:
         case kChorusRate:
         case kChorusDepth:
         case kChorusFeedback:
@@ -291,12 +332,20 @@ enum FxKind : uint8_t
     kFxStutter,
     kFxPhaser,
     kFxWidth,
+    kFxShift,
+    kFxComb,
+    kFxVinyl,
+    kFxAutoPan,
+    kFxBits,
+    kFxOctave,
+    kFxTapeStop,
     kFxKindCount
 };
-constexpr const char* kFxNames[kFxKindCount] = { "Off",       "Filter",  "Grain",   "Drive",
-                                                 "Resonator", "Lo-fi",   "Tremolo", "Chorus",
-                                                 "Fold",      "Delay",   "Band",    "Gate",
-                                                 "Ring mod",  "Stutter", "Phaser",  "Width" };
+constexpr const char* kFxNames[kFxKindCount] = {
+    "Off",     "Filter", "Grain", "Drive",    "Resonator", "Lo-fi",   "Tremolo",  "Chorus",
+    "Fold",    "Delay",  "Band",  "Gate",     "Ring mod",  "Stutter", "Phaser",   "Width",
+    "F shift", "Comb",   "Vinyl", "Auto-pan", "Bit flip",  "Octave",  "Tape stop"
+};
 
 // What a track records. Stored in project files: add at the end.
 enum RecordFrom : uint8_t
@@ -444,6 +493,25 @@ constexpr ParamInfo kParams[kParamCount] = {
     { "Mix", kDevPhaser, 0, 100 },
     { "Width", kDevWidth, 50, 100 },
     { "Mono <", kDevWidth, 0, 100 },
+    { "Shift", kDevShift, 50, 100 },
+    { "Mix", kDevShift, 0, 100 },
+    { "Note", kDevComb, 12, 48 },
+    { "Feedback", kDevComb, 70, 100 },
+    { "Tone", kDevComb, 70, 100 },
+    { "Mix", kDevComb, 0, 100 },
+    { "Crackle", kDevVinyl, 0, 100 },
+    { "Hiss", kDevVinyl, 0, 100 },
+    { "Tone", kDevVinyl, 100, 100 },
+    { "Depth", kDevAutoPan, 0, 100 },
+    { "Rate", kDevAutoPan, 2, 5 },
+    { "Shape", kDevAutoPan, 0, 2 },
+    { "Bit", kDevBits, 4, 11 },
+    { "Mode", kDevBits, 0, 2 },
+    { "Mix", kDevBits, 0, 100 },
+    { "Octave", kDevOctave, 0, 100 },
+    { "Tone", kDevOctave, 100, 100 },
+    { "Hold", kDevTapeStop, 0, 1 },
+    { "Time", kDevTapeStop, 2, 4 },
 };
 
 // What a track with no loop plays through its effects (kTapeLive). From kSourceLoop1 on it's
@@ -465,9 +533,10 @@ inline uint32_t trimFrames(uint32_t length, uint32_t units)
 constexpr uint32_t kTrimMinFrames = 512;
 
 constexpr const char* kDeviceNames[kDeviceCount] = {
-    "Tape",      "Grain",   "Filter", "Drive",    "Echo",    "Motion", "Mix",
-    "Resonator", "Grain 2", "Off",    "Lo-fi",    "Tremolo", "Chorus", "Fold",
-    "Delay",     "Band",    "Gate",   "Ring mod", "Stutter", "Phaser", "Width"
+    "Tape",      "Grain",   "Filter", "Drive",    "Echo",     "Motion", "Mix",
+    "Resonator", "Grain 2", "Off",    "Lo-fi",    "Tremolo",  "Chorus", "Fold",
+    "Delay",     "Band",    "Gate",   "Ring mod", "Stutter",  "Phaser", "Width",
+    "F shift",   "Comb",    "Vinyl",  "Auto-pan", "Bit flip", "Octave", "Tape stop"
 };
 
 // All the grains there are, shared by the four loops: each loop's Grains knob is its share.

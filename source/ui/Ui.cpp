@@ -127,6 +127,22 @@ void Ui::say(const char* text)
     hintUntilMs = nowMs + 1500;
 }
 
+int fxWeight(int kind)
+{
+    static const uint8_t kWeight[kFxKindCount] = { 0, 2, 5, 2, 6, 2, 1, 3, 1, 4, 2, 1,
+                                                   1, 3, 5, 1, 2, 3, 1, 2, 2, 2, 3 };
+    return kind >= 0 && kind < kFxKindCount ? kWeight[kind] : 0;
+}
+
+int loopWeight(const uint8_t* params)
+{
+    // The sends are shared, so a loop's part in them is small; Wow and an off speed are the
+    // tape's own cost.
+    return fxWeight(params[kFx1Type]) + fxWeight(params[kFx2Type]) +
+           (params[kTapeWow] != 0 ? 1 : 0) +
+           (params[kTapeSpeed] != kParams[kTapeSpeed].def ? 1 : 0);
+}
+
 void formatParam(Param id, int value, char* out, int size)
 {
     static const char* const kSlices[] = { "Off", "1/2", "1/4", "1/8", "1/16", "1/32" };
@@ -182,6 +198,7 @@ void formatParam(Param id, int value, char* out, int size)
         case kFilterMode: snprintf(out, size, "%s", kModes[value % 3]); break;
         case kFx1Type:
         case kFx2Type: snprintf(out, size, "%s", kFxNames[value % kFxKindCount]); break;
+        case kPanRate:
         case kTremRate:
         {
             static const char* const kRates[] = { "1 bar", "1/2", "1/4", "1/8", "1/16", "1/32" };
@@ -221,7 +238,43 @@ void formatParam(Param id, int value, char* out, int size)
             snprintf(out, size, "%s", kKeys[value % 5]);
             break;
         }
+        case kTapeStopHold:
         case kStutterHold: snprintf(out, size, "%s", value != 0 ? "On" : "Off"); break;
+        case kTapeStopTime:
+        {
+            static const char* const kTakes[] = { "1/16", "1/8", "1/4", "1/2", "1 bar" };
+            snprintf(out, size, "%s", kTakes[value % 5]);
+            break;
+        }
+        case kShiftAmount:
+        {
+            // What the engine makes of the knob: cubed, to 1 kHz either way.
+            const int way = value - 50;
+            const int hz = way * way * way / 125;
+            snprintf(
+              out, size, hz == 0 && way != 0 ? (way < 0 ? "-<1 Hz" : "+<1 Hz") : "%+d Hz", hz);
+            break;
+        }
+        case kCombNote:
+        {
+            static const char* const kNames[] = { "A",  "A#", "B", "C",  "C#", "D",
+                                                  "D#", "E",  "F", "F#", "G",  "G#" };
+            snprintf(out, size, "%s%d", kNames[value % 12], 1 + (value + 9) / 12);
+            break;
+        }
+        case kPanShape:
+        {
+            static const char* const kShapes[] = { "Sine", "Square", "Random" };
+            snprintf(out, size, "%s", kShapes[value % 3]);
+            break;
+        }
+        case kBitsBit: snprintf(out, size, "Bit %d", 15 - value); break;
+        case kBitsMode:
+        {
+            static const char* const kModes[] = { "Flip", "Clear", "Set" };
+            snprintf(out, size, "%s", kModes[value % 3]);
+            break;
+        }
         case kStutterLength:
         {
             static const char* const kLengths[] = { "1/64", "1/32", "1/16", "1/8", "1/4" };
@@ -300,7 +353,11 @@ void chainActivity(const uint8_t* p, bool active[6])
       (in(kFxBand) && (p[kBandLow] != 0 || p[kBandHigh] != 100)) ||
       (in(kFxGate) && p[kGateDepth] != 0) || (in(kFxRingMod) && p[kRingModMix] != 0) ||
       (in(kFxStutter) && p[kStutterHold] != 0) || (in(kFxPhaser) && p[kPhaserMix] != 0) ||
-      (in(kFxWidth) && (p[kWidthAmount] != 50 || p[kWidthMono] != 0));
+      (in(kFxWidth) && (p[kWidthAmount] != 50 || p[kWidthMono] != 0)) ||
+      (in(kFxShift) && p[kShiftMix] != 0) || (in(kFxComb) && p[kCombMix] != 0) ||
+      (in(kFxVinyl) && (p[kVinylCrackle] != 0 || p[kVinylHiss] != 0 || p[kVinylTone] != 100)) ||
+      (in(kFxAutoPan) && p[kPanDepth] != 0) || (in(kFxBits) && p[kBitsMix] != 0) ||
+      (in(kFxOctave) && p[kOctaveAmount] != 0) || (in(kFxTapeStop) && p[kTapeStopHold] != 0);
     active[4] = p[kEchoMix] != 0;
     active[5] = false; // the modulators' links aren't knobs: Ui::modLinks() knows
 }

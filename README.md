@@ -97,7 +97,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Two pads of a row, held | A span between two places, where one pad is a place: the part of the loop to play, both loop points, a run of steps, the two ends of a modulator's swing, a pair of scenes, a run of scenes |
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
-| Shift + a row's first pad, on the Loops page | On an empty loop: bounce the other loops into it, as long as the longest of them |
+| Shift + a row's first pad, on the Loops page | On an empty loop: bounce the other loops into it, as long as the longest of them, then stop them. Again, on the bounce: clear the loops it stopped |
 | Pattern (held) + two pads of a row | That loop steps through the patterns between them, one each time it comes round |
 | Pattern (held) + a pad | That row's loop goes to pattern 1 to 8 on the next bar line; the pad of the pattern it's on goes back to the one before. A tap is still the Loops page |
 | Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
@@ -215,6 +215,13 @@ A slot holds one of eight effects:
 | **Stutter** | While Hold is on, the slice just heard, over and over | Hold, Length (1/64 to 1/4 bar) |
 | **Phaser** | Four all-pass stages swept by a triangle | Rate, Depth, Feedback, Mix |
 | **Width** | How far apart the two sides are, and a mono bottom end | Width, Mono < |
+| **F shift** | Every pitch moved by the same number of Hz | Shift (±1 kHz), Mix |
+| **Comb** | A short delay that rings at one note | Note, Feedback, Tone, Mix |
+| **Vinyl** | Crackle, hiss and a rolled-off top | Crackle, Hiss, Tone |
+| **Auto-pan** | Side to side in time with the bar | Depth, Rate, Shape (Sine, Square, Random) |
+| **Bit flip** | One bit of every sample flipped, cleared or set | Bit, Mode, Mix |
+| **Octave** | The loop rectified: an octave up, with fuzz | Octave, Tone |
+| **Tape stop** | While Hold is on, the loop slows to a halt | Hold, Time (1/16 to 1 bar) |
 
 A new loop starts with Filter in FX 1 and Grain in FX 2. The rules:
 
@@ -289,7 +296,7 @@ These came out of effect lanes. Once a lane can follow a loop, the useful questi
 - **Band** keeps what's between **Low** and **High**, 12 dB an octave each side, both shown in Hz. Low at the bottom and High at the top take that side out of the path entirely. It's how a lane works on only the mids of the loop it follows: Band into Delay, and only the mids repeat. Filter can do one edge with resonance; Band does both edges plainly and leaves the slot's neighbour for something else.
 - **Gate** reads a level once a block and opens or closes on it. With **Key** on Itself it's a gate: the loop passes while it's over **Thresh**, and drops by **Depth** when it isn't, at **Release**'s pace. With Key on another loop it works the other way round, a duck: this loop drops while that one is loud and comes back when it stops. A kick on loop 1 and Key at Loop 1 on the pad loop is sidechain pumping. The key is taken after the other loop's effects and before its Level, so a loop turned right down can still be the key; a muted one can't.
 - **Ring mod** multiplies the loop by a sine at **Freq**. Low, it's a tremolo; in the hundreds of Hz, bells and robots. The sine is two parabolas, so there's no library call a sample.
-- **Stutter** writes down what goes through it, and while **Hold** is On plays the last **Length** of it again and again, each pass faded in and out over 32 frames so it doesn't click. Shortening Length while it's held repeats less of the same slice. Hold is a knob so that a step lock can set it: lock Hold to On on step 7 and the loop stutters there every time round. A held slice goes on after its loop is stopped. It keeps 0.74 s in stereo, 128 KB a loop out of the loop memory, so all four cost about 3 s of recording time.
+- **Stutter** writes down what goes through it, and while **Hold** is On plays the last **Length** of it again and again, each pass faded in and out over 32 frames so it doesn't click. Shortening Length while it's held repeats less of the same slice. Hold can't be locked to a step (the eight step locks are a fixed set, and I wrote here that it could before checking). What it can have is a modulator: link a Square in time with the bar to Hold, and the loop stutters on the beat, in for half of every turn. A held slice goes on after its loop is stopped. It keeps 0.74 s in stereo, 128 KB a loop out of the loop memory, so all four cost about 3 s of recording time.
 - **Phaser** is four all-pass stages a side, the two sides a quarter turn apart, swept between 200 Hz and 4.2 kHz. **Depth** at 0 holds the notches still, which with Feedback up is a fixed vowel.
 - **Width** turns the difference between the two sides up or down: 0 is mono, 50 is as it was, 100 is twice as wide. **Mono <** takes that difference out below a frequency, up to 500 Hz, so the bottom sits in the middle. A mono recording has no difference, so Width does nothing to one; it's for stereo samples, and after Chorus or Phaser. At 50 with Mono < off it passes the loop through untouched, to the bit.
 
@@ -312,6 +319,33 @@ Phaser is the dear one, as nine multiplies a sample a side would suggest. The la
 One thing the measuring caught: working out every loop's level for Gate's key cost every loop about a point of a block whether or not anything was keyed. It's now only done while some loop has a Gate keyed from another, and four plain loops cost what they did before any of this (71,636 instructions a block with Fold, against 71,589).
 
 The effect list is now 15 long and scrolls: a mark at its top or bottom edge says there's more.
+
+### Seven more: Freq shift, Comb, Vinyl, Auto-pan, Bit flip, Octave, Tape stop
+
+The odd ones. Each starts out doing nothing, like the rest.
+
+- **F shift** moves every pitch by the same number of Hz, where a pitch shifter multiplies them. So harmonics stop lining up: a few Hz gives a slow beating, hundreds give bells and wrecked metal. **Shift** rests in the middle and reads in Hz, cubed so there's fine control near zero and 1 kHz at each end. It's a real single-sideband shifter (two all-pass chains a quarter turn apart, Olli Niemitalo's coefficients), not a ring mod: 1 kHz up 100 Hz is 1.1 kHz, with a thousandth of it left at 900 Hz. The shifted sound is mono.
+- **Comb** is a very short delay fed back on itself, which rings at **Note** (A1 to A5, shown as a note). Drums through it turn into pitched tones. A new note is slid to, so a modulator on Note plays a tune out of a drum loop. 2 KB a loop, from the loop memory.
+- **Vinyl** is **Crackle** (pops, up to about thirty a second, on one side or the other), **Hiss**, and **Tone** to take the top off.
+- **Auto-pan** moves the loop from side to side in time with the bar: **Rate** from a bar to a 32nd, **Shape** Sine, Square (side to side) or Random (a new place each turn). Three effect lanes of one loop at three rates fill the stereo field for nothing.
+- **Bit flip** takes one bit of each 16-bit sample and turns it over, clears it or sets it. Bit 15 down to bit 4: a high one is a different sound entirely, a low one is grit.
+- **Octave** turns the loop the right way up, every dip made a peak, which doubles its pitch and adds the fuzz an octave pedal has. On 500 Hz it's 85 % 1 kHz and no 500 Hz at all.
+- **Tape stop**: while **Hold** is On the loop slows to a halt over **Time** (a 16th of a bar to a whole one), as a tape does with its motor cut, and stays stopped. Off, it spins back up eight times as fast. Like Stutter's, its Hold takes a modulator. 64 KB a loop.
+
+By `make cost`, four loops with each alone (plain Fold is 28 %):
+
+| Effect on all four loops | Share of a block |
+| :--- | :--- |
+| Vinyl | 28 % |
+| Bit flip, Octave | 30 % |
+| Auto-pan | 32 % |
+| F shift | 36 % |
+| Comb | 38 % |
+| Tape stop, while it's slowing | 50 % |
+
+F shift was 60 % as I first wrote it, which isn't a small effect. Two changes got it to 36 % with the same output to the last digit of the test: the all-pass chains only ever look two samples back, so odd and even samples can be two separate histories and nothing needs shuffling along; and the sine and cosine come from turning a point round a circle (four multiplies) where they were worked out afresh each sample.
+
+With 22 effects the user presets no longer fit comfortably in the Tracker's own 256 KB: eight slots a kind at 35 bytes is 6 KB. They've moved to the loop memory, where 6 KB is a seventh of a second of recording. All the delay lines and slices together now take about 6 s of recording time.
 
 ### Presets
 
@@ -526,6 +560,15 @@ The rolling store costs a bar of memory per live track (about 350 KB at 120 bpm,
 
 Everything comes back when blocks are under 65%, in the opposite order and slowly (one step every 64 easy blocks), so nothing comes and goes. While the guard is holding something back, the System page says what under **Eased to**, and the load log has it in three columns.
 
+**The guard used to work in silence, and now it says so.** Thinning grains without a word is right for a second of overload and wrong for a set-up that's simply too much: I'd hear something get thinner and not know why. Four things changed:
+
+- **A load meter in the top bar**, the short bar left of the tempo. It's the measured share of a block the audio is taking: grey with room, amber from 65 %, red from 85 %, which are the guard's own two lines.
+- **Choosing an effect while it's amber says what it adds**: "Phaser is a heavy one. Load 71%". It isn't refused. The figures here are estimates until a Tracker's load log fits them, and what an effect costs moves with its knobs, so a rule that said no would be wrong in both directions.
+- **When the guard starts taking things away, the top bar gives the way out**: "Load high: Shift + Rec on an empty loop bounces these", or with no empty loop, to take an effect off the loop marked **!**. That mark, in red after a loop's effect names on the Loops page, is on the loop carrying the most. It's said when it starts and at most every twenty seconds after.
+- **A bounce stops what it took down** (below), so it really does lower the load: four loops with heavy chains become one loop at about a tenth of a block.
+
+The simulator's blocks take no time, so none of this could be seen there. `LOOPSIE_LOAD=90 host/build/looper-sim ...` pretends each block takes 90 % of one; it's compiled into the simulator only.
+
 By the estimate, the dearest case (everything on four loops, Ring and Grain too) is about 149% of a block untouched, 140% with grains and resonators eased, 119% with Ring off and 99% with Grain off as well. That floor is the chain, Wow and the Mod send on four loops, which the guard never touches. (Those four figures are from before the echo became a shared send; with it they're 137%, 128%, 107% and 87%.) I haven't measured any of this on a Tracker; the log is how to.
 
 Part of the reverb's memory also moved for this: its two diffusers and two shorter delay lines are in the processor's own RAM now (28 KB), where a read costs a fraction of what it does in the loop memory. Same sound, about 3% of a block back whenever Space is on.
@@ -578,7 +621,11 @@ The copy lands on exactly the frames it's a copy of. The engine writes a resampl
 
 **The whole of it in one press: Shift + a row's Rec pad, on the Loops page.** On an empty loop that sets Rec from to the other loops, starts the take in step with them, and closes it by itself after as many bars as the longest loop playing, so everything in it has come round once. Then it puts Rec from back to what it was. It's the steps above, which I kept getting wrong live: choosing the source, starting on time, counting bars, closing. The Shift legend shows **Bounce** under the Rec pad of every empty loop.
 
-It doesn't mute what it recorded from: after a bounce both are playing, so it's louder until I mute or clear the sources. That's on purpose. Which of them to drop is a musical choice, and a bounce I don't like is one Clear away while the originals are untouched.
+**When the take closes, the loops it took down are stopped.** This used to leave them playing, on the argument that which to drop is a musical choice. I changed my mind for two reasons: for a few bars everything was playing twice, which is never what a bounce is for, and a stopped loop is the only kind whose effects stop costing anything (a muted one still runs them). So bouncing is now also the way out when the load is high. The originals aren't touched: Play starts any of them again, and a bounce I don't like is one Clear away.
+
+**The same press again clears them.** Shift + Rec on the loop that has the bounce clears the loops it stopped, the ones still stopped, and gives their recording time back. That one can't be undone, which is why it's a second press and why a loop I've started again is left alone.
+
+Recording a bounce by hand (Rec from set to Loops, and Rec) stops and clears nothing, as before.
 
 ## Names
 

@@ -12,6 +12,8 @@ constexpr uint32_t kEchoBytes = Echo::kFrames * 2 * sizeof(int16_t);
 constexpr uint32_t kSpaceBytes = Space::kMemoryFloats * sizeof(float);
 constexpr uint32_t kDelayBytes = Delay::kFrames * sizeof(int16_t); // a loop's own delay line
 constexpr uint32_t kStutterBytes = Stutter::kFrames * 2 * sizeof(int16_t); // and its slice
+constexpr uint32_t kCombBytes = Comb::kFrames * sizeof(int16_t);
+constexpr uint32_t kTapeStopBytes = TapeStop::kFrames * 2 * sizeof(int16_t);
 constexpr int64_t kOne = (int64_t)1 << 32;
 
 // A float as 32.32 fixed point, rounded towards zero like the cast it replaces. The cast
@@ -127,7 +129,8 @@ void Engine::morphStep()
 uint32_t Engine::reservedBytes()
 {
     return kTracks * kPeakCells + kEchoBytes + kSpaceBytes + modBytes() + kPreviewFrames * 4 +
-           kCaptureFrames * 4 + Clouds::kBytes + kTracks * (kDelayBytes + kStutterBytes);
+           kCaptureFrames * 4 + Clouds::kBytes +
+           kTracks * (kDelayBytes + kStutterBytes + kCombBytes + kTapeStopBytes);
 }
 
 void Engine::init(uint8_t* memory, uint32_t bytes)
@@ -173,6 +176,10 @@ void Engine::init(uint8_t* memory, uint32_t bytes)
         next += kDelayBytes;
         tracks_[i].stutter.init(reinterpret_cast<int16_t*>(next));
         next += kStutterBytes;
+        tracks_[i].comb.init(reinterpret_cast<int16_t*>(next));
+        next += kCombBytes;
+        tracks_[i].tapeStop.init(reinterpret_cast<int16_t*>(next));
+        next += kTapeStopBytes;
     }
     pool_.init(next, bytes - reservedBytes());
 
@@ -3107,9 +3114,15 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
         const bool stuttered = has(kFxStutter);
         if (!stuttered)
             t.stutter.rest();
+        const bool stopped = has(kFxTapeStop);
+        if (!stopped)
+            t.tapeStop.rest();
+        if (!has(kFxComb))
+            t.comb.rest();
         const bool silent = !unrecorded && t.playGain <= 0.0f && t.lastL == 0.0f &&
                             t.lastR == 0.0f && !(delayed && t.delay.ringing()) &&
-                            !(stuttered && t.stutter.holding());
+                            !(stuttered && t.stutter.holding()) &&
+                            !(stopped && t.tapeStop.holding());
         // Grains after the other effect still have to run out when the loop has gone quiet.
         if (silent && grainLate && !ringGrains)
             addGrains(index, grainMix, l, r);
@@ -3154,6 +3167,74 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                       value(index, kDelayTone),
                       value(index, kDelayMix));
                     t.delay.process(l, r);
+                    continue;
+                }
+                if (kind == kFxShift)
+                {
+                    t.shifter.set(value(index, kShiftAmount), value(index, kShiftMix));
+                    t.shifter.process(l, r);
+                    continue;
+                }
+                if (kind == kFxComb)
+                {
+                    t.comb.set(value(index, kCombNote) * (float)kParams[kCombNote].max,
+                               value(index, kCombFeedback),
+                               value(index, kCombTone),
+                               value(index, kCombMix));
+                    t.comb.process(l, r);
+                    continue;
+                }
+                if (kind == kFxVinyl)
+                {
+                    t.vinyl.set(value(index, kVinylCrackle),
+                                value(index, kVinylHiss),
+                                value(index, kVinylTone));
+                    t.vinyl.process(l, r);
+                    continue;
+                }
+                if (kind == kFxAutoPan)
+                {
+                    // In step with the bar while there is one, as Tremolo is.
+                    const uint32_t bar = barFrames_ > 0 ? barFrames_ : 88235u;
+                    const float step =
+                      (float)(1u << (params_[index][kPanRate].load(std::memory_order_relaxed) %
+                                     6)) /
+                      (float)bar;
+                    float phase = -1.0f;
+                    if (running_ && barFrames_ > 0)
+                    {
+                        const float at = (float)barPosition_ * step;
+                        phase = at - (float)(uint32_t)at;
+                    }
+                    t.autoPan.set(value(index, kPanDepth),
+                                  params_[index][kPanShape].load(std::memory_order_relaxed));
+                    t.autoPan.process(l, r, phase, step);
+                    continue;
+                }
+                if (kind == kFxBits)
+                {
+                    t.bits.set(params_[index][kBitsBit].load(std::memory_order_relaxed),
+                               params_[index][kBitsMode].load(std::memory_order_relaxed),
+                               value(index, kBitsMix));
+                    t.bits.process(l, r);
+                    continue;
+                }
+                if (kind == kFxOctave)
+                {
+                    t.octave.set(value(index, kOctaveAmount), value(index, kOctaveTone));
+                    t.octave.process(l, r);
+                    continue;
+                }
+                if (kind == kFxTapeStop)
+                {
+                    static constexpr float kBars[5] = { 0.0625f, 0.125f, 0.25f, 0.5f, 1.0f };
+                    const float bar = barFrames_ != 0
+                                        ? (float)barFrames_
+                                        : kSampleRate * 240.0f / (float)globals_[kTempo].load();
+                    const int time = params_[index][kTapeStopTime].load(std::memory_order_relaxed);
+                    t.tapeStop.set(bar * kBars[time > 4 ? 4 : time],
+                                   value(index, kTapeStopHold) >= 0.5f);
+                    t.tapeStop.process(l, r);
                     continue;
                 }
                 if (kind == kFxBand)

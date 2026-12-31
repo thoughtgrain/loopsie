@@ -186,12 +186,13 @@ class Machine:
 # Engine::Command, Param and Global, as the engine numbers them (checked against the ELF's
 # behaviour below: a scenario that doesn't end up in the state it expects stops the run).
 RECORD, PLAYSTOP, SETPARAM, SETGLOBAL, SETPUNCH, SETMOD = 0, 1, 6, 7, 21, 22
-PARAMS = 114  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
+PARAMS = 133  # kParamCount: a modulator's link is posted as modulator * PARAMS + knob
 P = dict(speed=0, slice=1, wow=2, grain=3, cutoff=8, reso=9, drive=11, crush=12, echo=14, feedback=16,
          motion_depth=19, motion_target=21, space=24, direction=25, live=26, mod=27, ring=29, ring_decay=30,
          density=5, size=4, grain_pitch=7, grains=38, compress=43, noise=44, chorus=82, chorus_model=85, smear=88, fold=89,
          delay_feedback=95, delay=97, band_low=98, band_high=99, gate=101, gate_key=103, ringmod=105,
-         stutter=106, phaser=111, width=112, width_mono=113)
+         stutter=106, phaser=111, width=112, width_mono=113,
+         shift=114, shift_mix=115, comb=119, crackle=120, hiss=121, pan=123, bits=128, octave=129, tapestop=131)
 G = dict(metronome=1, monitor=4, mod_type=11, cloud_density=31)
 PLAYING, OVERDUBBING = 3, 4
 
@@ -260,11 +261,13 @@ def chain(rig, tracks, *names):
                   grain=('grain', 100), space=('space', 50), mod=('mod', 60), wow=('wow', 40), ring=('ring', 70), compress=('compress', 60), noise=('noise', 50), chorus=('chorus', 50), ensemble=('chorus_model', 1), smear=('smear', 70), fold=('fold', 60),
                   delay=('delay', 50), delay_long=('delay_feedback', 80), band=('band_low', 40), band_top=('band_high', 70),
                   gate=('gate', 100), duck=('gate_key', 1), ringmod=('ringmod', 100), stutter=('stutter', 1),
-                  phaser=('phaser', 100), width=('width', 80), width_mono=('width_mono', 50))
+                  phaser=('phaser', 100), width=('width', 80), width_mono=('width_mono', 50),
+                  shift=('shift', 70), shift_mix=('shift_mix', 100), comb=('comb', 70), vinyl=('crackle', 60), hiss=('hiss', 40),
+                  pan=('pan', 100), bits=('bits', 100), octave=('octave', 100), tapestop=('tapestop', 1))
     # A loop runs two effects, FX 1 then FX 2 (kFx1Type and kFx2Type, 72 and 73): the first
     # two kinds the names ask for go in, and any more are left out, as on the device.
     kinds = dict(filter=1, reso=1, grain=2, drive=3, compress=3, ring=4, crush=5, noise=5, chorus=7, fold=8, delay=9, band=10, gate=11, duck=11, ringmod=12, stutter=13,
-                 phaser=14, width=15)
+                 phaser=14, width=15, shift=16, comb=17, vinyl=18, pan=19, bits=20, octave=21, tapestop=22)
     wanted = []
     for name in names:
         if name in kinds and kinds[name] not in wanted:
@@ -409,6 +412,13 @@ def scenarios():
         ('4 loops, Stutter held on each', four_of('stutter')),
         ('4 loops, Phaser on each', four_of('phaser')),
         ('4 loops, Width on each', four_of('width', 'width_mono')),
+        ('4 loops, Freq shift on each', four_of('shift', 'shift_mix')),
+        ('4 loops, Comb on each', four_of('comb')),
+        ('4 loops, Vinyl on each', four_of('vinyl', 'hiss')),
+        ('4 loops, Auto-pan on each', four_of('pan')),
+        ('4 loops, Bit flip on each', four_of('bits')),
+        ('4 loops, Octave on each', four_of('octave')),
+        ('4 loops, Tape stop slowing on each', four_of('tapestop')),
         ('4 loops, Band then Delay on each', four_of('band', 'band_top', 'delay')),
         ('4 loops, Phaser then Delay on each', four_of('phaser', 'delay')),
         ('1 loop and three lanes in a row, Band and Delay on each', row),

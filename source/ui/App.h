@@ -111,6 +111,11 @@ class App
     // Rec from was, plus one, to put back when the take has closed; 0 when none is going.
     void bounce(int track);
     void follow(int track);
+    void watchLoad();
+    uint32_t saidLoadMs_ = 0;
+    // The loops a bounce stopped once it had them down: Shift + Rec on the bounce again
+    // clears those, if they're still stopped.
+    uint8_t bounced_[kTracks] = {};
     uint8_t bounceFrom_[kTracks] = {};
     SongPage song_;
     Recorder recorder_;

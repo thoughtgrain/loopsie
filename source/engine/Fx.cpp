@@ -400,6 +400,384 @@ float poleFor(float knob, float from, float span)
 }
 } // namespace
 
+namespace
+{
+// A sine from a parabola, and once more to take most of the error out. `turn` is -1..1 for
+// one whole turn.
+inline float quickSine(float turn)
+{
+    const float mag = turn < 0.0f ? -turn : turn;
+    const float once = 4.0f * turn * (1.0f - mag);
+    return once + 0.225f * (once * (once < 0.0f ? -once : once) - once);
+}
+} // namespace
+
+void Shifter::set(float amount, float mix)
+{
+    if (amount != amountWas_)
+    {
+        amountWas_ = amount;
+        // Cubed, so the middle of the knob is a few Hz either way and the ends are 1 kHz.
+        const float way = clampf(amount, 0.0f, 1.0f) * 2.0f - 1.0f;
+        const float turn = 6.2832f * 1000.0f * way * way * way * (1.0f / kSampleRate);
+        // The sine and cosine it's multiplied by come from turning a point round a circle by
+        // this much a sample: four multiplies, where working each out afresh was forty
+        // instructions. These two are only worked out when the knob moves.
+        turnCos_ = cosf(turn);
+        turnSin_ = sinf(turn);
+    }
+    mix_ = clampf(mix, 0.0f, 1.0f);
+}
+
+void Shifter::process(float* left, float* right)
+{
+    // Olli Niemitalo's pair of all-pass chains: a quarter turn apart from about 20 Hz to
+    // 20 kHz at this rate. Each section is y = c (x + y two back) - x two back.
+    //
+    // A section only ever looks two samples back, so the odd samples and the even ones are
+    // two separate histories and nothing has to be shuffled along: `hist_[path][stage]
+    // [parity]` is what came out of that stage two samples ago (stage 0 is what went in). A
+    // stage's input two back is the stage before's output two back, which is why one array
+    // does for both. (A block is an even number of samples.)
+    const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
+    float mix = lastMix_, late = late_, c = cos_, s = sin_;
+    const float tc = turnCos_, ts = turnSin_;
+#define LOOPER_STAGE(h, coef)                                                                      \
+    {                                                                                              \
+        const float old = (h)[parity];                                                             \
+        x = (coef) * (x + old) - before;                                                           \
+        (h)[parity] = x;                                                                           \
+        before = old;                                                                              \
+    }
+    for (int i = 0; i < kBlock; i++)
+    {
+        mix += mixStep;
+        const float in = 0.5f * (left[i] + right[i]);
+        const int parity = i & 1;
+        float before = hist_[0][0][parity], x = in;
+        hist_[0][0][parity] = in;
+        LOOPER_STAGE(hist_[0][1], 0.47940086f)
+        LOOPER_STAGE(hist_[0][2], 0.87621849f)
+        LOOPER_STAGE(hist_[0][3], 0.97659720f)
+        LOOPER_STAGE(hist_[0][4], 0.99749925f)
+        const float ahead = late; // the first path, a sample late: that's the pair
+        late = x;
+        before = hist_[1][0][parity];
+        x = in;
+        hist_[1][0][parity] = in;
+        LOOPER_STAGE(hist_[1][1], 0.16175849f)
+        LOOPER_STAGE(hist_[1][2], 0.73302894f)
+        LOOPER_STAGE(hist_[1][3], 0.94534970f)
+        LOOPER_STAGE(hist_[1][4], 0.99059915f)
+        const float nextC = c * tc - s * ts;
+        s = s * tc + c * ts;
+        c = nextC;
+        const float shifted = ahead * c + x * s;
+        left[i] += mix * (shifted - left[i]);
+        right[i] += mix * (shifted - right[i]);
+    }
+#undef LOOPER_STAGE
+    // Turning the point round like that lets it creep off the circle: once a block, back on.
+    const float size = c * c + s * s;
+    const float fix = 1.5f - 0.5f * size; // close enough to 1/sqrt this near 1
+    cos_ = c * fix;
+    sin_ = s * fix;
+    lastMix_ = mix_;
+    late_ = late;
+}
+
+void Comb::set(float note, float feedback, float tone, float mix)
+{
+    if (note != noteWas_)
+    {
+        noteWas_ = note;
+        const float frames = kSampleRate / (55.0f * powf(2.0f, note * (1.0f / 12.0f)));
+        want_ = clampf(frames, 8.0f, (float)(kFrames - 4));
+    }
+    feedback_ = clampf(feedback, 0.0f, 1.0f) * 0.97f;
+    const float t = clampf(tone, 0.0f, 1.0f);
+    toneCoef_ = 0.08f + t * t * 0.92f;
+    mix_ = clampf(mix, 0.0f, 1.0f);
+}
+
+void Comb::process(float* left, float* right)
+{
+    if (line_ == nullptr)
+        return;
+    constexpr uint32_t kMask = kFrames - 1;
+    const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
+    float mix = lastMix_, delay = delay_, low = low_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        mix += mixStep;
+        // A new note is slid to, quickly: a jump would click, and the slide is half the fun.
+        delay += (want_ - delay) * 0.004f;
+        const uint32_t whole = (uint32_t)delay;
+        const float part = delay - (float)whole;
+        float tap = 0.0f;
+        if (whole + 1 < filled_)
+        {
+            const float a = (float)line_[(write_ - whole) & kMask];
+            const float b = (float)line_[(write_ - whole - 1) & kMask];
+            tap = (a + part * (b - a)) * (1.0f / 32768.0f);
+        }
+        low += toneCoef_ * (tap - low);
+        const float in = 0.5f * (left[i] + right[i]);
+        line_[write_ & kMask] = (int16_t)(clampf(in + low * feedback_, -1.0f, 1.0f) * 32767.0f);
+        write_++;
+        if (filled_ < kFrames)
+            filled_++;
+        left[i] += mix * low;
+        right[i] += mix * low;
+    }
+    lastMix_ = mix_;
+    delay_ = delay;
+    low_ = low < 1e-20f && low > -1e-20f ? 0.0f : low;
+}
+
+void Vinyl::set(float crackle, float hiss, float tone)
+{
+    const float c = clampf(crackle, 0.0f, 1.0f);
+    // Up to about 30 pops a second, out of 2^24 chances a sample.
+    often_ = (uint32_t)(c * c * (30.0f * 16777216.0f / kSampleRate));
+    loud_ = 0.1f + 0.35f * c;
+    const float h = clampf(hiss, 0.0f, 1.0f);
+    hiss_ = h * h * 0.03f;
+    if (tone != toneWas_)
+    {
+        toneWas_ = tone;
+        top_ = tone >= 1.0f ? 1.0f : poleFor(tone, 500.0f, 40.0f);
+    }
+}
+
+void Vinyl::process(float* left, float* right)
+{
+    uint32_t seed = seed_;
+    float popL = pop_[0], popR = pop_[1], lowL = low_[0], lowR = low_[1];
+    for (int i = 0; i < kBlock; i++)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        if ((seed >> 8) < often_)
+        {
+            // Its size and its side from the bits the chance didn't use up.
+            const float size = loud_ * (0.3f + 0.7f * (float)(seed & 0xFF) * (1.0f / 255.0f));
+            const float signedSize = (seed & 0x100) != 0 ? size : -size;
+            popL = (seed & 0x200) != 0 ? signedSize : signedSize * 0.3f;
+            popR = (seed & 0x200) != 0 ? signedSize * 0.3f : signedSize;
+        }
+        const float hiss = (float)(int32_t)seed * (1.0f / 2147483648.0f) * hiss_;
+        float l = left[i] + popL + hiss, r = right[i] + popR - hiss;
+        popL *= 0.55f;
+        popR *= 0.55f;
+        if (top_ < 1.0f)
+        {
+            lowL += top_ * (l - lowL);
+            lowR += top_ * (r - lowR);
+            l = lowL;
+            r = lowR;
+        }
+        left[i] = l;
+        right[i] = r;
+    }
+    seed_ = seed;
+    pop_[0] = popL < 1e-20f && popL > -1e-20f ? 0.0f : popL;
+    pop_[1] = popR < 1e-20f && popR > -1e-20f ? 0.0f : popR;
+    low_[0] = lowL;
+    low_[1] = lowR;
+}
+
+void AutoPan::set(float depth, int shape)
+{
+    depth_ = clampf(depth, 0.0f, 1.0f);
+    shape_ = (uint8_t)(shape < 0 ? 0 : (shape > 2 ? 2 : shape));
+}
+
+void AutoPan::process(float* left, float* right, float phase, float step)
+{
+    float at = phase < 0.0f ? phase_ : phase;
+    float gainL = gainL_, gainR = gainR_;
+    for (int i = 0; i < kBlock; i++)
+    {
+        const float before = at;
+        at += step;
+        if (at >= 1.0f)
+            at -= 1.0f;
+        if (at < before)
+        {
+            // A new turn: for Random, a new place to sit.
+            seed_ = seed_ * 1664525u + 1013904223u;
+            place_ = (float)(int32_t)seed_ * (1.0f / 2147483648.0f);
+        }
+        const float where = shape_ == 0   ? quickSine(at * 2.0f - 1.0f)
+                            : shape_ == 1 ? (at < 0.5f ? -1.0f : 1.0f)
+                                          : place_;
+        // A balance, as the Pan knob is: the side it moves away from goes down, the other stays.
+        const float wantL = 1.0f - depth_ * (where > 0.0f ? where : 0.0f);
+        const float wantR = 1.0f + depth_ * (where < 0.0f ? where : 0.0f);
+        // (Eased, so the square and the random don't click.)
+        gainL += (wantL - gainL) * 0.01f;
+        gainR += (wantR - gainR) * 0.01f;
+        left[i] *= gainL;
+        right[i] *= gainR;
+    }
+    phase_ = at;
+    gainL_ = gainL;
+    gainR_ = gainR;
+}
+
+void Bits::set(int bit, int mode, float mix)
+{
+    mask_ = 1 << (14 - (bit < 0 ? 0 : (bit > 11 ? 11 : bit)));
+    mode_ = (uint8_t)(mode < 0 ? 0 : (mode > 2 ? 2 : mode));
+    mix_ = clampf(mix, 0.0f, 1.0f);
+}
+
+void Bits::process(float* left, float* right)
+{
+    if (mix_ <= 0.0f && lastMix_ <= 0.0f)
+        return;
+    const float mixStep = (mix_ - lastMix_) * (1.0f / kBlock);
+    for (int side = 0; side < 2; side++)
+    {
+        float* io = side == 0 ? left : right;
+        float mix = lastMix_;
+        for (int i = 0; i < kBlock; i++)
+        {
+            mix += mixStep;
+            int32_t v = (int32_t)(clampf(io[i], -1.0f, 1.0f) * 32767.0f);
+            v = mode_ == 0 ? v ^ mask_ : (mode_ == 1 ? v & ~mask_ : v | mask_);
+            io[i] += mix * ((float)v * (1.0f / 32768.0f) - io[i]);
+        }
+    }
+    lastMix_ = mix_;
+}
+
+void Octave::set(float amount, float tone)
+{
+    amount_ = clampf(amount, 0.0f, 1.0f);
+    if (tone != toneWas_)
+    {
+        toneWas_ = tone;
+        top_ = tone >= 1.0f ? 1.0f : poleFor(tone, 300.0f, 67.0f);
+    }
+}
+
+void Octave::process(float* left, float* right)
+{
+    if (amount_ <= 0.0f && lastAmount_ <= 0.0f)
+        return;
+    const float step = (amount_ - lastAmount_) * (1.0f / kBlock);
+    for (int side = 0; side < 2; side++)
+    {
+        float* io = side == 0 ? left : right;
+        float amount = lastAmount_, mean = mean_[side], low = low_[side];
+        for (int i = 0; i < kBlock; i++)
+        {
+            amount += step;
+            const float up = io[i] < 0.0f ? -io[i] : io[i];
+            // Turned up the right way it sits above the line: take its average back off, and
+            // make up the level that halves it.
+            mean += 0.002f * (up - mean);
+            float octave = 2.0f * (up - mean);
+            if (top_ < 1.0f)
+            {
+                low += top_ * (octave - low);
+                octave = low;
+            }
+            io[i] += amount * (octave - io[i]);
+        }
+        mean_[side] = mean;
+        low_[side] = low;
+    }
+    lastAmount_ = amount_;
+}
+
+void TapeStop::set(float stopFrames, bool hold)
+{
+    // Slowing evenly to a stop, the tape falls half the stopping time behind: that's what the
+    // line has to hold.
+    float frames = stopFrames < 256.0f ? 256.0f : stopFrames;
+    while (frames > (float)(2 * (kFrames - 256)))
+        frames *= 0.5f;
+    slow_ = 1.0f / frames;
+    want_ = hold;
+}
+
+void TapeStop::process(float* left, float* right)
+{
+    if (line_ == nullptr)
+        return;
+    constexpr uint32_t kMask = kFrames - 1;
+    if (want_ && mode_ != kStopping && filled_ >= 64)
+    {
+        if (mode_ == kThrough)
+        {
+            speed_ = 1.0f;
+            lag_ = 0.0f;
+        }
+        mode_ = kStopping; // (from spinning up: it slows again from the speed it had reached)
+    }
+    else if (!want_ && mode_ == kStopping)
+    {
+        // Let go: from close behind what's playing now, up to speed eight times as fast as
+        // it stopped.
+        mode_ = kStarting;
+        lag_ = 2.0f;
+    }
+    if (mode_ == kThrough && blend_ <= 0.0f)
+    {
+        for (int i = 0; i < kBlock; i++)
+        {
+            const uint32_t w = (write_ & kMask) * 2;
+            line_[w] = (int16_t)(clampf(left[i], -1.0f, 1.0f) * 32767.0f);
+            line_[w + 1] = (int16_t)(clampf(right[i], -1.0f, 1.0f) * 32767.0f);
+            write_++;
+        }
+        filled_ = filled_ + kBlock > kFrames ? kFrames : filled_ + kBlock;
+        return;
+    }
+    for (int i = 0; i < kBlock; i++)
+    {
+        const uint32_t w = (write_ & kMask) * 2;
+        line_[w] = (int16_t)(clampf(left[i], -1.0f, 1.0f) * 32767.0f);
+        line_[w + 1] = (int16_t)(clampf(right[i], -1.0f, 1.0f) * 32767.0f);
+        write_++;
+        if (filled_ < kFrames)
+            filled_++;
+
+        if (mode_ == kStopping)
+            speed_ = speed_ - slow_ < 0.0f ? 0.0f : speed_ - slow_;
+        else if (mode_ == kStarting)
+            speed_ += slow_ * 8.0f;
+        if (mode_ == kStarting && speed_ >= 1.0f)
+        {
+            speed_ = 1.0f;
+            mode_ = kThrough;
+        }
+        lag_ += 1.0f - speed_;
+        if (lag_ > (float)(kFrames - 8))
+            lag_ = (float)(kFrames - 8);
+        blend_ += mode_ == kThrough ? -1.0f / kEdge : 1.0f / kEdge;
+        blend_ = clampf(blend_, 0.0f, 1.0f);
+
+        const uint32_t whole = (uint32_t)lag_;
+        const float part = lag_ - (float)whole;
+        float tapeL = 0.0f, tapeR = 0.0f;
+        if (whole + 2 < filled_)
+        {
+            const uint32_t a = ((write_ - 1 - whole) & kMask) * 2,
+                           b = ((write_ - 2 - whole) & kMask) * 2;
+            tapeL = ((float)line_[a] + part * (float)(line_[b] - line_[a])) * (1.0f / 32768.0f);
+            tapeR = ((float)line_[a + 1] + part * (float)(line_[b + 1] - line_[a + 1])) *
+                    (1.0f / 32768.0f);
+        }
+        // A tape that isn't moving plays nothing: the last of it fades as it stops.
+        const float moving = speed_ >= 0.125f ? 1.0f : speed_ * 8.0f;
+        left[i] += blend_ * (tapeL * moving - left[i]);
+        right[i] += blend_ * (tapeR * moving - right[i]);
+    }
+}
+
 void Band::set(float low, float high)
 {
     if (low != lowWas_)

@@ -431,6 +431,13 @@ class Engine
         Stutter stutter;
         Phaser phaser;
         Width width;
+        Shifter shifter;
+        Comb comb;
+        Vinyl vinyl;
+        AutoPan autoPan;
+        Bits bits;
+        Octave octave;
+        TapeStop tapeStop;
         Color lofi; // the same device again, for the Lo-fi effect's half of its knobs
         float tremL = 1.0f, tremR = 1.0f;
         float tremPhase = 0.0f;

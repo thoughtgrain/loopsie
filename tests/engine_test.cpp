@@ -361,21 +361,28 @@ template<typename R>
 void fxFor(R& rig, int track, int param)
 {
     const Device d = kParams[param].device;
-    const int kind = d == kDevFilter    ? kFxFilter
-                     : d == kDevFilter2 ? kFxRing
-                     : d == kDevColor   ? kFxColor
-                     : d == kDevLofi    ? kFxLofi
-                     : d == kDevTrem    ? kFxTrem
-                     : d == kDevChorus  ? kFxChorus
-                     : d == kDevFold    ? kFxFold
-                     : d == kDevDelay   ? kFxDelay
-                     : d == kDevBand    ? kFxBand
-                     : d == kDevGate    ? kFxGate
-                     : d == kDevRingMod ? kFxRingMod
-                     : d == kDevStutter ? kFxStutter
-                     : d == kDevPhaser  ? kFxPhaser
-                     : d == kDevWidth   ? kFxWidth
-                                        : -1;
+    const int kind = d == kDevFilter     ? kFxFilter
+                     : d == kDevFilter2  ? kFxRing
+                     : d == kDevColor    ? kFxColor
+                     : d == kDevLofi     ? kFxLofi
+                     : d == kDevTrem     ? kFxTrem
+                     : d == kDevChorus   ? kFxChorus
+                     : d == kDevFold     ? kFxFold
+                     : d == kDevDelay    ? kFxDelay
+                     : d == kDevBand     ? kFxBand
+                     : d == kDevGate     ? kFxGate
+                     : d == kDevRingMod  ? kFxRingMod
+                     : d == kDevStutter  ? kFxStutter
+                     : d == kDevPhaser   ? kFxPhaser
+                     : d == kDevWidth    ? kFxWidth
+                     : d == kDevShift    ? kFxShift
+                     : d == kDevComb     ? kFxComb
+                     : d == kDevVinyl    ? kFxVinyl
+                     : d == kDevAutoPan  ? kFxAutoPan
+                     : d == kDevBits     ? kFxBits
+                     : d == kDevOctave   ? kFxOctave
+                     : d == kDevTapeStop ? kFxTapeStop
+                                         : -1;
     if (kind >= 0)
         rig.press(Engine::kSetParam, track, kFx1Type, kind);
 }
@@ -400,7 +407,11 @@ void testEachEffectDoesSomething()
                            { "fold", kFoldAmount, 60 },      { "fold bias", kFoldBias, 60 },
                            { "delay", kDelayMix, 100 },      { "band low", kBandLow, 70 },
                            { "band high", kBandHigh, 20 },   { "ring mod", kRingModMix, 100 },
-                           { "stutter", kStutterHold, 1 },   { "phaser", kPhaserMix, 100 } };
+                           { "stutter", kStutterHold, 1 },   { "phaser", kPhaserMix, 100 },
+                           { "freq shift", kShiftMix, 100 }, { "comb", kCombMix, 80 },
+                           { "vinyl", kVinylTone, 20 },      { "auto-pan", kPanDepth, 100 },
+                           { "bit flip", kBitsMix, 100 },    { "octave", kOctaveAmount, 100 },
+                           { "tape stop", kTapeStopHold, 1 } };
     std::vector<int16_t> reference;
     for (int c = -1; c < (int)(sizeof(cases) / sizeof(cases[0])); c++)
     {
@@ -2237,6 +2248,388 @@ void testSmallEffects()
     }
 }
 
+void testSevenMore()
+{
+    printf("freq shift, comb, vinyl, auto-pan, bit flip, octave, tape stop\n");
+    // `blocks` of a tone through `run`; what came out on the left, all of it.
+    auto tone = [](double hz,
+                   int blocks,
+                   const std::function<void(float*, float*, int)>& run,
+                   bool* same = nullptr)
+    {
+        std::vector<float> out;
+        double phase = 0.0;
+        bool untouched = true;
+        for (int b = 0; b < blocks; b++)
+        {
+            float l[kBlock], r[kBlock], was[kBlock];
+            for (int i = 0; i < kBlock; i++)
+            {
+                l[i] = r[i] = was[i] = (float)(0.25 * sin(phase));
+                phase += 6.283185307 * hz / 44100.0;
+            }
+            run(l, r, b);
+            for (int i = 0; i < kBlock; i++)
+                untouched = untouched && l[i] == was[i] && r[i] == was[i];
+            out.insert(out.end(), l, l + kBlock);
+        }
+        if (same != nullptr)
+            *same = untouched;
+        return out;
+    };
+    // How much of `hz` is in the second half of `out`, as a fraction of the tone that went in.
+    auto part = [](const std::vector<float>& out, double hz)
+    {
+        double re = 0.0, im = 0.0;
+        const size_t from = out.size() / 2;
+        for (size_t i = from; i < out.size(); i++)
+        {
+            re += out[i] * cos(6.283185307 * hz * (double)i / 44100.0);
+            im += out[i] * sin(6.283185307 * hz * (double)i / 44100.0);
+        }
+        return 2.0 * sqrt(re * re + im * im) / (double)(out.size() - from) / 0.25;
+    };
+    bool same = false;
+
+    // Freq shift: at Mix 0 nothing. 1 kHz moved up 100 Hz is 1.1 kHz and next to nothing at
+    // 1 kHz or at 900 Hz (a ring mod would give both 900 and 1100); down, the other way.
+    {
+        Shifter off;
+        tone(
+          1000.0,
+          50,
+          [&](float* l, float* r, int)
+          {
+              off.set(0.8f, 0.0f);
+              off.process(l, r);
+          },
+          &same);
+        CHECK(same);
+        const float up100 = 0.5f + 0.5f * cbrtf(0.1f);
+        Shifter up, down;
+        const auto higher = tone(1000.0,
+                                 400,
+                                 [&](float* l, float* r, int)
+                                 {
+                                     up.set(up100, 1.0f);
+                                     up.process(l, r);
+                                 });
+        const auto lower = tone(1000.0,
+                                400,
+                                [&](float* l, float* r, int)
+                                {
+                                    down.set(1.0f - up100, 1.0f);
+                                    down.process(l, r);
+                                });
+        printf(
+          "  1 kHz up 100 Hz: at 1.1 kHz %.3f, 1 kHz %.4f, 900 Hz %.4f; down: at 900 Hz %.3f\n",
+          part(higher, 1100.0),
+          part(higher, 1000.0),
+          part(higher, 900.0),
+          part(lower, 900.0));
+        CHECK(part(higher, 1100.0) > 0.95 && part(higher, 1000.0) < 0.02 &&
+              part(higher, 900.0) < 0.02);
+        CHECK(part(lower, 900.0) > 0.95 && part(lower, 1100.0) < 0.02);
+        // Across the range it's one sideband, not two: 100 Hz and 8 kHz as well.
+        for (double hz : { 100.0, 8000.0 })
+        {
+            Shifter wide;
+            const auto moved = tone(hz,
+                                    400,
+                                    [&](float* l, float* r, int)
+                                    {
+                                        wide.set(up100, 1.0f);
+                                        wide.process(l, r);
+                                    });
+            CHECK(part(moved, hz + 100.0) > 0.9 && part(moved, hz - 100.0) < 0.05);
+        }
+    }
+
+    // Comb: one click in, and it comes back every 200 frames at A3 (220 Hz), each time
+    // quieter. At Mix 0 nothing; with everything up it stays finite.
+    {
+        std::vector<int16_t> line(Comb::kFrames, 0);
+        Comb off;
+        off.init(line.data());
+        tone(
+          440.0,
+          50,
+          [&](float* l, float* r, int)
+          {
+              off.set(24.0f, 0.9f, 1.0f, 0.0f);
+              off.process(l, r);
+          },
+          &same);
+        CHECK(same);
+        Comb comb;
+        comb.init(line.data());
+        comb.rest();
+        std::vector<float> out;
+        for (int b = 0; b < 12; b++)
+        {
+            float l[kBlock] = {}, r[kBlock] = {};
+            // (The first blocks let Mix and the note settle; the click is in the fourth.)
+            if (b == 3)
+                l[0] = r[0] = 0.5f;
+            comb.set(24.0f, 0.8f, 1.0f, 1.0f);
+            comb.process(l, r);
+            out.insert(out.end(), l, l + kBlock);
+        }
+        int first = 0, second = 0;
+        for (int i = 3 * kBlock + 150; i < 3 * kBlock + 250; i++)
+            first = out[i] > out[first] ? i : first;
+        for (int i = 3 * kBlock + 350; i < 3 * kBlock + 450; i++)
+            second = out[i] > out[second] ? i : second;
+        printf("  comb at A3: rings back after %d and %d frames (200.5 and 401), %.3f then %.3f\n",
+               first - 3 * kBlock,
+               second - 3 * kBlock,
+               out[first],
+               out[second]);
+        CHECK(abs(first - 3 * kBlock - 200) <= 1 && abs(second - 3 * kBlock - 401) <= 2);
+        CHECK(out[first] > 0.2f && out[second] > out[first] * 0.55f &&
+              out[second] < out[first] * 0.85f);
+        Comb wild;
+        wild.init(line.data());
+        const auto loud = tone(220.0,
+                               400,
+                               [&](float* l, float* r, int)
+                               {
+                                   wild.set(24.0f, 1.0f, 1.0f, 1.0f);
+                                   wild.process(l, r);
+                               });
+        float most = 0.0f;
+        for (float v : loud)
+            most = fabsf(v) > most ? fabsf(v) : most;
+        CHECK(std::isfinite(most) && most < 1.5f);
+    }
+
+    // Vinyl: with everything down, nothing. Crackle on silence is a few pops a second, on
+    // both sides in turn; Tone takes the top off.
+    {
+        Vinyl off;
+        tone(
+          440.0,
+          50,
+          [&](float* l, float* r, int)
+          {
+              off.set(0.0f, 0.0f, 1.0f);
+              off.process(l, r);
+          },
+          &same);
+        CHECK(same);
+        Vinyl worn;
+        int pops = 0, leftOnes = 0;
+        bool was = false;
+        for (int b = 0; b < 345; b++) // a second
+        {
+            float l[kBlock] = {}, r[kBlock] = {};
+            worn.set(1.0f, 0.0f, 1.0f);
+            worn.process(l, r);
+            for (int i = 0; i < kBlock; i++)
+            {
+                const bool now = fabsf(l[i]) > 0.02f || fabsf(r[i]) > 0.02f;
+                if (now && !was)
+                {
+                    pops++;
+                    leftOnes += fabsf(l[i]) > fabsf(r[i]) ? 1 : 0;
+                }
+                was = now;
+            }
+        }
+        printf(
+          "  vinyl, Crackle full: %d pops in a second, %d of them on the left\n", pops, leftOnes);
+        CHECK(pops >= 10 && pops <= 60 && leftOnes > 0 && leftOnes < pops);
+        Vinyl dull;
+        const auto dark = tone(9000.0,
+                               100,
+                               [&](float* l, float* r, int)
+                               {
+                                   dull.set(0.0f, 0.0f, 0.2f);
+                                   dull.process(l, r);
+                               });
+        CHECK(part(dark, 9000.0) < 0.2);
+    }
+
+    // Auto-pan: at Depth 0 nothing. Square at full depth is all on one side for half a turn
+    // and all on the other for the rest.
+    {
+        AutoPan off;
+        tone(
+          440.0,
+          50,
+          [&](float* l, float* r, int)
+          {
+              off.set(0.0f, 1);
+              off.process(l, r, 0.25f, 0.0f);
+          },
+          &same);
+        CHECK(same);
+        for (int half = 0; half < 2; half++)
+        {
+            AutoPan pan;
+            double leftSum = 0.0, rightSum = 0.0;
+            tone(440.0,
+                 60,
+                 [&](float* l, float* r, int b)
+                 {
+                     pan.set(1.0f, 1);
+                     pan.process(l, r, half == 0 ? 0.25f : 0.75f, 0.0f);
+                     for (int i = 0; i < kBlock && b >= 30; i++)
+                     {
+                         leftSum += fabsf(l[i]);
+                         rightSum += fabsf(r[i]);
+                     }
+                 });
+            CHECK(half == 0 ? rightSum < leftSum * 0.001 : leftSum < rightSum * 0.001);
+        }
+        // Left to keep its own time, it still goes round: both sides get their turn.
+        AutoPan free;
+        double leftSum = 0.0, rightSum = 0.0;
+        tone(440.0,
+             400,
+             [&](float* l, float* r, int)
+             {
+                 free.set(1.0f, 0);
+                 free.process(l, r, -1.0f, 1.0f / 8000.0f);
+                 for (int i = 0; i < kBlock; i++)
+                 {
+                     leftSum += fabsf(l[i]);
+                     rightSum += fabsf(r[i]);
+                 }
+             });
+        CHECK(fabs(leftSum - rightSum) < leftSum * 0.1);
+    }
+
+    // Bit flip: at Mix 0 nothing. A quarter of full scale with its second-highest bit turned
+    // over is three quarters; cleared it's as it was, because that bit wasn't set.
+    {
+        Bits off;
+        tone(
+          440.0,
+          50,
+          [&](float* l, float* r, int)
+          {
+              off.set(0, 0, 0.0f);
+              off.process(l, r);
+          },
+          &same);
+        CHECK(same);
+        for (int mode = 0; mode < 3; mode++)
+        {
+            Bits bits;
+            float l[kBlock], r[kBlock];
+            for (int b = 0; b < 2; b++)
+            {
+                for (int i = 0; i < kBlock; i++)
+                    l[i] = r[i] = 0.25f;
+                bits.set(0, mode, 1.0f);
+                bits.process(l, r);
+            }
+            CHECK(fabsf(l[100] - (mode == 1 ? 0.25f : 0.75f)) < 0.001f);
+        }
+    }
+
+    // Octave: at 0 nothing. Full, a 500 Hz tone is mostly 1 kHz and no 500 Hz.
+    {
+        Octave off;
+        tone(
+          500.0,
+          50,
+          [&](float* l, float* r, int)
+          {
+              off.set(0.0f, 1.0f);
+              off.process(l, r);
+          },
+          &same);
+        CHECK(same);
+        Octave up;
+        const auto doubled = tone(500.0,
+                                  400,
+                                  [&](float* l, float* r, int)
+                                  {
+                                      up.set(1.0f, 1.0f);
+                                      up.process(l, r);
+                                  });
+        printf("  octave on 500 Hz: at 1 kHz %.3f, at 500 Hz %.4f\n",
+               part(doubled, 1000.0),
+               part(doubled, 500.0));
+        CHECK(part(doubled, 1000.0) > 0.7 && part(doubled, 500.0) < 0.01);
+    }
+
+    // Tape stop: not held, nothing. Held, the pitch falls and then there's silence; let go,
+    // it comes back up and is then the loop again, to the sample.
+    {
+        std::vector<int16_t> line(TapeStop::kFrames * 2, 0);
+        TapeStop stop;
+        stop.init(line.data());
+        const int takes = 8192; // 64 blocks to stop
+        std::vector<float> in;
+        const auto out = tone(1000.0,
+                              400,
+                              [&](float* l, float* r, int b)
+                              {
+                                  in.insert(in.end(), l, l + kBlock);
+                                  stop.set((float)takes, b >= 100 && b < 220);
+                                  stop.process(l, r);
+                              });
+        auto crossings = [&](int fromBlock, int blocks)
+        {
+            int count = 0;
+            for (int i = fromBlock * kBlock + 1; i < (fromBlock + blocks) * kBlock; i++)
+                count += (out[i - 1] < 0.0f) != (out[i] < 0.0f) ? 1 : 0;
+            return count;
+        };
+        bool before = true, after = true, quiet = true;
+        for (int i = 0; i < 100 * kBlock; i++)
+            before = before && out[i] == in[i];
+        for (int i = 180 * kBlock; i < 220 * kBlock; i++)
+            quiet = quiet && out[i] == 0.0f;
+        for (int i = 240 * kBlock; i < 400 * kBlock; i++)
+            after = after && out[i] == in[i];
+        const int early = crossings(100, 16), late = crossings(140, 16);
+        printf(
+          "  tape stop: crossings in 16 blocks, running 93, as it slows %d then %d\n", early, late);
+        CHECK(before && quiet && after);
+        CHECK(early < 93 && early > 70 && late < early / 2 && late > 3);
+        CHECK(!stop.holding());
+    }
+
+    // In the engine: a stopped tape stays stopped after its loop is stopped, and comes back
+    // to silence, not to the loop, when it's let go.
+    {
+        Rig rig;
+        rig.hz = 330.0;
+        rig.press(Engine::kRecord, 0);
+        rig.run(345);
+        rig.press(Engine::kRecord, 0);
+        rig.run(40);
+        rig.hz = 0.0;
+        rig.press(Engine::kSetParam, 0, kFx1Type, kFxTapeStop);
+        rig.press(Engine::kSetParam, 0, kFx2Type, kFxComb);
+        rig.press(Engine::kSetParam, 0, kCombMix, 80);
+        rig.run(200);
+        rig.keep = true;
+        rig.run(50);
+        const double running = rmsOf(rig.out);
+        rig.out.clear();
+        rig.press(Engine::kSetParam, 0, kTapeStopHold, 1);
+        rig.run(700); // a quarter of a bar to stop, and the comb to ring out
+        rig.out.clear();
+        rig.run(50);
+        const double stopped = rmsOf(rig.out);
+        rig.out.clear();
+        rig.press(Engine::kSetParam, 0, kTapeStopHold, 0);
+        rig.run(100);
+        rig.out.clear();
+        rig.run(50);
+        printf("  in the engine: running %.1f, stopped %.1f, let go %.1f\n",
+               running,
+               stopped,
+               rmsOf(rig.out));
+        CHECK(running > 1000.0 && stopped < 2.0 && fabs(rmsOf(rig.out) - running) < running * 0.1);
+    }
+}
+
 void testClouds()
 {
     printf("clouds: Mutable Instruments' granular processor as the Mod send's effect\n");
@@ -3452,6 +3845,7 @@ int main()
     testChanceChainsAndBounce();
     testDelayAndEffectLanes();
     testSmallEffects();
+    testSevenMore();
     testGrainPin();
     testColor();
     testEchoAndMotion();

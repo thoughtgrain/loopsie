@@ -345,6 +345,144 @@ class Width
     float width_ = 1.0f, lastWidth_ = 1.0f, cut_ = 0.0f, low_ = 0.0f;
 };
 
+// Freq shift: every pitch moved by the same number of Hz, so harmonics stop being harmonics.
+// The loop is summed to mono, split into two copies a quarter turn apart (two chains of four
+// all-pass sections) and those multiplied by a sine and a cosine: one sideband, no ring mod's
+// mirror image. The shifted sound is mono; Mix brings it in over the loop as it was.
+class Shifter
+{
+  public:
+    void set(float amount, float mix); // amount 0.5 is no shift; either end is 1 kHz
+    void process(float* left, float* right);
+
+  private:
+    float amountWas_ = -1.0f, turnCos_ = 1.0f, turnSin_ = 0.0f;
+    float cos_ = 1.0f, sin_ = 0.0f; // the point on the circle
+    float mix_ = 0.0f, lastMix_ = 0.0f;
+    float hist_[2][5][2] = {}; // [path][stage, 0 what went in][odd or even sample]
+    float late_ = 0.0f;        // the first path's extra sample of delay
+};
+
+// Comb: a very short delay fed back on itself, which rings at one pitch. Drums through it
+// turn into notes. The line is 2 KB of loop memory, mono.
+class Comb
+{
+  public:
+    static constexpr uint32_t kFrames = 1024; // down to 43 Hz, a power of two
+    void init(int16_t* memory)                // kFrames samples
+    {
+        line_ = memory;
+    }
+    // note: semitones up from 55 Hz, any fraction. The rest 0..1.
+    void set(float note, float feedback, float tone, float mix);
+    void process(float* left, float* right);
+    void rest()
+    {
+        filled_ = 0;
+        low_ = 0.0f;
+    }
+
+  private:
+    int16_t* line_ = nullptr;
+    uint32_t write_ = 0, filled_ = 0;
+    float noteWas_ = -1.0f, want_ = 200.0f, delay_ = 200.0f;
+    float feedback_ = 0.0f, toneCoef_ = 1.0f, mix_ = 0.0f, lastMix_ = 0.0f, low_ = 0.0f;
+};
+
+// Vinyl: crackle, hiss and a rolled-off top. The crackle is a pop now and then on one side
+// or the other, from a counter that's cheap and doesn't repeat for hours.
+class Vinyl
+{
+  public:
+    void set(float crackle, float hiss, float tone); // all 0..1; tone 1 leaves the top alone
+    void process(float* left, float* right);
+
+  private:
+    uint32_t seed_ = 0x56494E59u, often_ = 0;
+    float loud_ = 0.0f, hiss_ = 0.0f, toneWas_ = -1.0f, top_ = 1.0f;
+    float pop_[2] = {}, low_[2] = {};
+};
+
+// Auto-pan: the loop moved from side to side in time with the bar.
+class AutoPan
+{
+  public:
+    void set(float depth, int shape);
+    // phase: where in its turn the block starts, 0..1; below 0, carry on from the last block
+    // (nothing is running to keep time with). step: turns a sample.
+    void process(float* left, float* right, float phase, float step);
+
+  private:
+    float depth_ = 0.0f, phase_ = 0.0f, place_ = 0.0f;
+    float gainL_ = 1.0f, gainR_ = 1.0f;
+    uint32_t seed_ = 0x50414E21u;
+    uint8_t shape_ = 0;
+};
+
+// Bit flip: one bit of each 16-bit sample turned over, cleared or set. A high bit is a
+// different sound entirely; a low one is grit.
+class Bits
+{
+  public:
+    void set(int bit, int mode, float mix); // bit 0 is the sample's second-highest
+    void process(float* left, float* right);
+
+  private:
+    int32_t mask_ = 0x400;
+    uint8_t mode_ = 0;
+    float mix_ = 0.0f, lastMix_ = 0.0f;
+};
+
+// Octave: the loop turned the right way up (every dip made a peak), which doubles its pitch
+// and adds the fuzz an octave pedal has.
+class Octave
+{
+  public:
+    void set(float amount, float tone);
+    void process(float* left, float* right);
+
+  private:
+    float amount_ = 0.0f, lastAmount_ = 0.0f, toneWas_ = -1.0f, top_ = 1.0f;
+    float mean_[2] = {}, low_[2] = {};
+};
+
+// Tape stop: while Hold is on, the loop slows to a halt as a tape with the motor cut does; let
+// go, it spins back up. It plays from a short stereo line it's always writing, 64 KB a loop.
+class TapeStop
+{
+  public:
+    static constexpr uint32_t kFrames = 16384; // 0.37 s a side, a power of two
+    void init(int16_t* memory)                 // 2 * kFrames samples
+    {
+        line_ = memory;
+    }
+    // stopFrames: how long it takes to stop; halved until the line can hold what that needs.
+    void set(float stopFrames, bool hold);
+    void process(float* left, float* right);
+    bool holding() const { return mode_ != kThrough || blend_ > 0.0f; }
+    void rest()
+    {
+        mode_ = kThrough;
+        blend_ = 0.0f;
+        filled_ = 0;
+    }
+
+  private:
+    enum Mode : uint8_t
+    {
+        kThrough,
+        kStopping, // and stopped, for as long as it's held
+        kStarting
+    };
+    static constexpr int kEdge = 32;
+    int16_t* line_ = nullptr;
+    uint32_t write_ = 0, filled_ = 0;
+    float slow_ = 1.0f / 8192.0f; // how much speed is lost a sample
+    float speed_ = 1.0f, lag_ = 0.0f, blend_ = 0.0f;
+    bool want_ = false;
+    Mode mode_ = kThrough;
+};
+
 // Fold: a wavefolder. The loop is turned up and whatever passes full scale is folded back on
 // itself, so loud parts grow overtones where a clipper would flatten them. It holds no audio:
 // a few numbers a loop.

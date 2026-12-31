@@ -609,12 +609,13 @@ void HomePage::draw(Ui& ui)
 
         // (Its two effects by name, in order, lit when they're doing something; then a
         // mark for a tape that's been changed and one for modulators.)
-        static const char* const kShort[kFxKindCount] = { "-",    "Filt",  "Grain", "Drive",
-                                                          "Reso", "Lofi",  "Trem",  "Chor",
-                                                          "Fold", "Delay", "Band",  "Gate",
-                                                          "RMod", "Stut",  "Phas",  "Width" };
-        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3,
-                                                         3, 3, 3, 3, 3, 3, 3, 3 };
+        static const char* const kShort[kFxKindCount] = {
+            "-",     "Filt",  "Grain", "Drive", "Reso", "Lofi", "Trem", "Chor",
+            "Fold",  "Delay", "Band",  "Gate",  "RMod", "Stut", "Phas", "Width",
+            "Shift", "Comb",  "Vinyl", "Pan",   "Bits", "Oct",  "TStop"
+        };
+        static const uint8_t kLetterOf[kFxKindCount] = { 0, 2, 1, 3, 2, 3, 3, 3, 3, 3, 3, 3,
+                                                         3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3 };
         bool active[6];
         chainActivity(ui.params[i], active);
         int at = 16;
@@ -635,6 +636,15 @@ void HomePage::draw(Ui& ui)
         {
             g.colour(colour::kAmber);
             g.text(kFontRegular12, at, y + 64, "M");
+            at += 14;
+        }
+        if (ui.easedMs != 0 && i == ui.heaviest)
+        {
+            // The load guard is thinning things out: this is the loop carrying the most, the
+            // one to bounce or lighten first.
+            // (A mark, not a word: there's no room for one before the waveform starts.)
+            g.colour(colour::kRed);
+            g.text(kFontRegular14, at, y + 62, "!");
         }
         // The loop as 64 rounded bars, eight to a step, each as tall as that slice is loud:
         // the pattern editor's sample strip on its side. Red is recording, grey is a loop
@@ -877,10 +887,12 @@ void ChainPage::followFx(Ui& ui)
 
 Device ChainPage::fxDevice(uint8_t kind)
 {
-    static constexpr Device kOf[kFxKindCount] = { kDevNone,    kDevFilter,  kDevGrain,  kDevColor,
-                                                  kDevFilter2, kDevLofi,    kDevTrem,   kDevChorus,
-                                                  kDevFold,    kDevDelay,   kDevBand,   kDevGate,
-                                                  kDevRingMod, kDevStutter, kDevPhaser, kDevWidth };
+    static constexpr Device kOf[kFxKindCount] = {
+        kDevNone,    kDevFilter,  kDevGrain,  kDevColor,  kDevFilter2, kDevLofi,
+        kDevTrem,    kDevChorus,  kDevFold,   kDevDelay,  kDevBand,    kDevGate,
+        kDevRingMod, kDevStutter, kDevPhaser, kDevWidth,  kDevShift,   kDevComb,
+        kDevVinyl,   kDevAutoPan, kDevBits,   kDevOctave, kDevTapeStop
+    };
     return kOf[kind % kFxKindCount];
 }
 
@@ -1238,7 +1250,23 @@ bool ChainPage::encoder(Ui& ui, int delta)
             if (to != kFxOff && to == ui.params[t][other])
                 to += step;
             if (to >= 0 && to < kFxKindCount)
+            {
                 ui.setParam(t, id, to);
+                // With the audio already taking most of a block, say what's being added to
+                // it. It isn't refused: the figure is the Tracker's own, and a guess at what
+                // would fit would be wrong both ways.
+                const int load = ui.loadPercent();
+                if (t == ui.track && to != kFxOff && load >= 65)
+                {
+                    char text[56];
+                    snprintf(text,
+                             sizeof(text),
+                             fxWeight(to) >= 4 ? "%s is a heavy one. Load %d%%" : "%s. Load %d%%",
+                             kFxNames[to],
+                             load);
+                    ui.say(text);
+                }
+            }
         }
         second_ = false;
         return true;
@@ -1365,7 +1393,8 @@ namespace
 bool bipolar(Param id)
 {
     return id == kTapeSpeed || id == kGrainPitch || id == kFilterPitch || id == kGrainContour ||
-           id == kFilterSlope || id == kFilterTilt || id == kColorTilt || id == kPan;
+           id == kFilterSlope || id == kFilterTilt || id == kColorTilt || id == kPan ||
+           id == kShiftAmount;
 }
 
 // The Tracker's own parameter bar: a dark track with a white block rising from the bottom,
@@ -1627,7 +1656,7 @@ void ChainPage::draw(Ui& ui)
             drawChorus(ui, y, tall);
         else if (kind_ == kFxDelay)
             drawDelay(ui, y, tall);
-        else if (kind_ == kFxBand || kind_ == kFxPhaser || kind_ == kFxWidth)
+        else if (kind_ == kFxBand || kind_ == kFxPhaser || kind_ == kFxWidth || kind_ == kFxComb)
             drawResponse(ui, y, tall);
         else if (kind_ == kFxOff)
         {
@@ -2093,6 +2122,13 @@ void ChainPage::drawRoute(Ui& ui, int top, int height)
             case kFxStutter: return kDevStutter;
             case kFxPhaser: return kDevPhaser;
             case kFxWidth: return kDevWidth;
+            case kFxShift: return kDevShift;
+            case kFxComb: return kDevComb;
+            case kFxVinyl: return kDevVinyl;
+            case kFxAutoPan: return kDevAutoPan;
+            case kFxBits: return kDevBits;
+            case kFxOctave: return kDevOctave;
+            case kFxTapeStop: return kDevTapeStop;
             default: return kDevNone;
         }
     };
@@ -2199,7 +2235,7 @@ void ChainPage::drawShape(Ui& ui, int top, int height)
             if (kind_ == kFxGate)
                 in = sinf(6.2832f * 12.0f * (float)i / (kPoints - 1)) *
                      (0.5f - 0.5f * cosf(6.2832f * 2.0f * (float)i / (kPoints - 1)));
-            else if (kind_ == kFxStutter)
+            else if (kind_ == kFxStutter || kind_ == kFxTapeStop)
                 in = sinf(6.2832f * (1.0f + 5.0f * (float)i / (kPoints - 1)) * (float)i /
                           (kPoints - 1));
             float out = in;
@@ -2246,6 +2282,73 @@ void ChainPage::drawShape(Ui& ui, int top, int height)
                 const float x = (float)at / (kPoints - 1);
                 out = 0.8f * sinf(6.2832f * (1.0f + 5.0f * x) * x);
             }
+            else if (pass == 1 && kind_ == kFxShift)
+            {
+                // Two cycles become more or fewer: the same shape at another pitch.
+                const float way = (float)p[kShiftAmount] * 0.02f - 1.0f;
+                const float mix = (float)p[kShiftMix] * 0.01f;
+                const float moved =
+                  sinf(6.2832f * (2.0f + 6.0f * way * way * way) * (float)i / (kPoints - 1));
+                out = 0.8f * (in + mix * (moved - in));
+            }
+            else if (pass == 1 && kind_ == kFxBits)
+            {
+                int v = (int)(in * 0.8f * 32767.0f);
+                const int mask = 1 << (14 - (p[kBitsBit] > 11 ? 11 : p[kBitsBit]));
+                v = p[kBitsMode] == 0 ? v ^ mask : (p[kBitsMode] == 1 ? v & ~mask : v | mask);
+                const float mix = (float)p[kBitsMix] * 0.01f;
+                out = in * 0.8f + mix * ((float)v * (1.0f / 32768.0f) - in * 0.8f);
+            }
+            else if (pass == 1 && kind_ == kFxOctave)
+            {
+                // (The average of a sine turned the right way up is 2/pi of its height.)
+                const float amount = (float)p[kOctaveAmount] * 0.01f;
+                const float up = 2.0f * (fabsf(in) - 0.6366f);
+                out = 0.8f * (in + amount * (up - in));
+            }
+            else if (pass == 1 && kind_ == kFxVinyl)
+            {
+                // Pops where a counter says, the same places every frame so they don't dance.
+                const uint32_t dice = (uint32_t)i * 2654435761u;
+                const bool pop = (dice >> 16) % 100 < (uint32_t)(p[kVinylCrackle] / 4);
+                const float size = (float)((dice >> 8) & 0xFF) * (1.0f / 255.0f) - 0.5f;
+                const float dull = 0.5f + 0.005f * (float)p[kVinylTone];
+                out = in * 0.8f * dull + (pop ? size : 0.0f) +
+                      (float)p[kVinylHiss] * 0.001f * (float)((int)(dice >> 24) - 128) *
+                        (1.0f / 128.0f);
+            }
+            else if (pass == 1 && kind_ == kFxAutoPan)
+            {
+                // The left side: quieter while the loop is over on the right.
+                in = sinf(6.2832f * 16.0f * (float)i / (kPoints - 1));
+                const float turn =
+                  (float)(1 << (p[kPanRate] % 6)) * 0.5f * (float)i / (kPoints - 1);
+                const float at = turn - floorf(turn);
+                const float where = p[kPanShape] == 0   ? sinf(6.2832f * at)
+                                    : p[kPanShape] == 1 ? (at < 0.5f ? -1.0f : 1.0f)
+                                                        : sinf(40.0f * floorf(turn) + 1.0f);
+                out =
+                  in * 0.8f * (1.0f - (float)p[kPanDepth] * 0.01f * (where > 0.0f ? where : 0.0f));
+            }
+            else if (pass == 1 && kind_ == kFxTapeStop)
+            {
+                // Held from a third of the way along: slower and slower, and then nothing.
+                const int from = kPoints / 3,
+                          takes = (kPoints / 12) << (p[kTapeStopTime] > 3 ? 3 : p[kTapeStopTime]);
+                float x = (float)i / (kPoints - 1), level = 1.0f;
+                if (p[kTapeStopHold] != 0 && i >= from)
+                {
+                    const float into = (float)(i - from) / (float)takes;
+                    const float gone = into >= 1.0f ? 0.5f : into - 0.5f * into * into;
+                    x = (float)(from + (int)(gone * (float)takes)) / (kPoints - 1);
+                    // (Fading over its last eighth, as the effect does: a tape that isn't moving
+                    // plays nothing.)
+                    level = into >= 1.0f
+                              ? 0.0f
+                              : ((1.0f - into) * 8.0f < 1.0f ? (1.0f - into) * 8.0f : 1.0f);
+                }
+                out = 0.8f * level * sinf(6.2832f * (1.0f + 5.0f * x) * x);
+            }
             else if (pass == 1)
             {
                 // Lo-fi holds each sample: up to 48 frames, and a cycle here is 44 of them.
@@ -2271,9 +2374,10 @@ void ChainPage::drawShape(Ui& ui, int top, int height)
     g.text(kFontRegular12,
            kEdge + kWide - 8,
            top + 4,
-           kind_ == kFxGate      ? "a swelling sound in, and what's let through"
-           : kind_ == kFxStutter ? "a sweep in, and what Hold makes of it"
-                                 : "a sine in, and what comes out",
+           kind_ == kFxGate ? "a swelling sound in, and what's let through"
+           : kind_ == kFxStutter || kind_ == kFxTapeStop ? "a sweep in, and what Hold makes of it"
+           : kind_ == kFxAutoPan                         ? "the left side, over two bars"
+                                                         : "a sine in, and what comes out",
            kRight);
 }
 
@@ -2376,6 +2480,14 @@ void ChainPage::drawResponse(Ui& ui, int top, int height)
             if (p[kBandHigh] != 100)
                 keep *= 1.0f / (1.0f + down * down);
         }
+        else if (kind_ == kFxComb)
+        {
+            // What rings: the note and every multiple of it, as tall as Feedback makes them.
+            const float note = 55.0f * powf(2.0f, (float)p[kCombNote] * (1.0f / 12.0f));
+            const float back = (float)p[kCombFeedback] * 0.0097f, turn = 6.2832f * f / note;
+            const float re = 1.0f - back * cosf(turn), im = back * sinf(turn);
+            keep = (float)p[kCombMix] * 0.01f * (1.0f - back) / sqrtf(re * re + im * im);
+        }
         else
         {
             // Four stages at the middle of the sweep: where they come back upside down, a notch.
@@ -2391,8 +2503,9 @@ void ChainPage::drawResponse(Ui& ui, int top, int height)
     g.text(kFontRegular12,
            kEdge + kWide - 8,
            top + 4,
-           kind_ == kFxBand ? "what's kept, 20 Hz to 20 kHz"
-                            : "the notches, at the middle of the sweep",
+           kind_ == kFxBand   ? "what's kept, 20 Hz to 20 kHz"
+           : kind_ == kFxComb ? "what rings, 20 Hz to 20 kHz"
+                              : "the notches, at the middle of the sweep",
            kRight);
 }
 

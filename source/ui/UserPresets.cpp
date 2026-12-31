@@ -20,7 +20,7 @@ alignas(4) char gText[512];
 
 void UserPresets::load()
 {
-    memset(slot_, 0, sizeof(slot_));
+    memset(slot_, 0, kBytes);
     if (fs_ == nullptr || !fs_->exists(kFile))
         return;
     auto [ok, file] = fs_->openFile(kFile, FileSystem::kRead);

@@ -153,6 +153,17 @@ struct Ui
         return count < 1 ? 1 : (count > kTracks ? kTracks : count);
     }
 
+    // How long a block of audio has to be ready, set once at start, and from it how much of
+    // that the audio is taking: the top bar's meter, and what a warning quotes.
+    uint32_t blockUs = 2902;
+    // While the load guard is holding something back: since when (0: it isn't), and which
+    // loop carries the most, for the Loops page to mark.
+    uint32_t easedMs = 0;
+    int8_t heaviest = -1;
+    int loadPercent() const
+    {
+        return (int)(audioUs.load(std::memory_order_relaxed) * 100 / (blockUs ? blockUs : 1));
+    }
     char hint[64] = "";
     uint32_t hintUntilMs = 0;
 
@@ -195,6 +206,11 @@ struct Ui
 };
 
 // Writes the value the way the panel shows it ("1/8", "+7 st", "LP", "64").
+// Roughly what an effect costs a loop, in points of a block on the original Tracker, from
+// tools/cost. Not exact (it moves with the knobs): for saying which effect is heavy and which
+// loop is carrying the most.
+int fxWeight(int kind);
+int loopWeight(const uint8_t* params);
 void formatParam(Param id, int value, char* out, int size);
 void formatGlobal(Global id, int value, char* out, int size);
 // Which devices of a chain are doing something, in the order T G F C E M.

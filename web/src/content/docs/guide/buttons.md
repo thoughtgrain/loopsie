@@ -9,7 +9,7 @@ A row of pads is a loop, on every page. The keys below are in the order the [fir
 
 | Pads | What they do |
 | :--- | :--- |
-| Column 1 | Record into that row's loop. Again closes the take; again overdubs; again ends the overdub. **Shift + column 1** on an empty loop: bounce the other loops into it |
+| Column 1 | Record into that row's loop. Again closes the take; again overdubs; again ends the overdub. **Shift + column 1** on an empty loop: bounce the other loops into it, then stop them. Again on the bounce: clear the loops it stopped |
 | Column 2 | Play / stop the loop. **Shift + column 2** on an empty loop: make it an effect lane that plays another loop through its own effects. Again moves on to the next recorded loop or effect lane, then back to empty |
 | Column 3 | Mute |
 | Column 4 | Undo / redo the last overdub |
