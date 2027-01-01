@@ -1023,8 +1023,15 @@ void ChainPage::userPreset(Ui& ui, int track, int slot)
     ui.askName("Preset name", preset.name, UserPreset::kName);
 }
 
-// A chain is the loop's two effects, all their knobs and its Source, under one name: Shift +
-// a pad with Source chosen. A used slot goes onto that row's loop; an empty one takes it.
+// Key 7 is Chains on an effect's page, wherever the page's own knobs leave it free. (Grain's
+// second page doesn't: its Play grains key is there.)
+bool ChainPage::chainKey(int count) const
+{
+    return fx_ >= 0 && count <= 6 && !(kind_ == kFxGrain && second_);
+}
+
+// A chain is the loop's two effects, all their knobs and its Source, under one name. With
+// Chains lit, a pad that has one puts it on that row's loop; an empty one takes the loop.
 void ChainPage::chainPreset(Ui& ui, int track, int slot)
 {
     if (ui.userPresets == nullptr)
@@ -1088,8 +1095,8 @@ void ChainPage::chainPreset(Ui& ui, int track, int slot)
 // Shift + Delete with the Effect column chosen: the user preset last touched is emptied.
 bool ChainPage::deleteUserPreset(Ui& ui, Button button, bool down)
 {
-    // (And with Source chosen, the chain last touched.)
-    if (button == kBtnDelete && ui.shift && selected() == kTapeLive && chainSlot_ >= 0 &&
+    // (And with Chains lit, the chain last touched.)
+    if (button == kBtnDelete && ui.shift && chainMode_ && fx_ >= 0 && chainSlot_ >= 0 &&
         ui.userPresets != nullptr && ui.userPresets->chain(chainSlot_).used)
     {
         if (!down)
@@ -1245,6 +1252,13 @@ bool ChainPage::key(Ui& ui, int index, bool down)
         }
         ui.say(pinMode_ ? "Pads place the grains. Shift and a pad holds them there"
                         : "Grains follow the loop again");
+        return true;
+    }
+    if (index == 6 && chainKey(count))
+    {
+        // Chains are where the effects are: key 7 of either slot's page. While it's lit the
+        // screen lists the eight and the pads to the right of each row are them.
+        chainMode_ = !chainMode_;
         return true;
     }
     // The Mix page has room for the two things a mixer has beside its faders.
@@ -1466,9 +1480,9 @@ bool ChainPage::place(Ui& ui, int track, int at, bool down)
         slot_ = (uint8_t)at;
         return true;
     }
-    if (id == kTapeLive && ui.shift)
+    if (chainMode_ && fx_ >= 0)
     {
-        // With Source chosen, Shift makes the pads your chains: see chainPreset().
+        // With Chains lit the pads are your chains: see chainPreset().
         if (step < 0)
             return false;
         chainPreset(ui, track, step);
@@ -1891,10 +1905,43 @@ void ChainPage::draw(Ui& ui)
         }
     }
 
-    if (!off && column_[device_] < count && !(device_ == kDevMotion && link_ != 0))
+    if (!off && column_[device_] < count && !(device_ == kDevMotion && link_ != 0) && !chainMode_)
     {
         g.colour(colour::kFrame);
         g.outline(column_[device_] * 100, top, 98, height);
+    }
+    if (chainMode_ && fx_ >= 0 && ui.userPresets != nullptr)
+    {
+        // The eight chains, over the knobs they'd replace, laid out as the pads are: one to
+        // eight, left to right.
+        g.colour(colour::kBlack);
+        g.rect(0, top, 700, height);
+        g.colour(colour::kText);
+        g.text(kFontLight17, 12, top + 6, "Chains");
+        g.colour(colour::kLabel);
+        g.text(
+          kFontRegular14, 12, top + 34, "Both effects, their knobs and the Source, under one name");
+        for (int n = 0; n < UserPresets::kSlots; n++)
+        {
+            const ChainPreset& chain = ui.userPresets->chain(n);
+            const int x = 12 + n * 86;
+            g.colour(chain.used ? colour::kWhite : colour::kMid);
+            g.outline(x, top + 70, 80, 56);
+            char number[4];
+            snprintf(number, sizeof(number), "%d", n + 1);
+            g.colour(colour::kLabel);
+            g.text(kFontRegular12, x + 6, top + 75, number);
+            g.colour(chain.used ? colour::kWhite : colour::kLabel);
+            g.text(kFontRegular14, x + 6, top + 98, chain.used ? chain.name : "Empty");
+        }
+        g.colour(colour::kLabel);
+        g.text(kFontRegular14,
+               12,
+               top + 146,
+               "The eight pads on the right of each row are these eight.");
+        g.text(kFontRegular14, 12, top + 168, "A named one: put it on that row's loop.");
+        g.text(kFontRegular14, 12, top + 190, "An empty one: save that row's loop there.");
+        g.text(kFontRegular14, 12, top + 212, "Shift + Delete: empty the one last touched.");
     }
 }
 
@@ -2759,6 +2806,11 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
         lit[5] = ui.track < ui.trackCount() && ui.engine->track(ui.track).muted.load();
     }
     copyLabel(text[7], "Reset");
+    if (chainKey(count))
+    {
+        copyLabel(text[6], "Chains");
+        lit[6] = chainMode_;
+    }
     if (fx_ >= 0 && kind_ == kFxGrain && second_)
     {
         // Grain's second page is full of knobs since Soften, so its key takes the last place
@@ -2810,8 +2862,10 @@ bool ChainPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][
 {
     followFx(ui);
     const Param id = selected();
-    if (shifted && id == kTapeLive && ui.userPresets != nullptr)
+    if (chainMode_ && fx_ >= 0 && ui.userPresets != nullptr)
     {
+        if (shifted)
+            return false;
         snprintf(what, 48, "Your chains: both effects and the source");
         for (int n = 0; n < 8; n++)
         {
@@ -2916,6 +2970,19 @@ void ChainPage::placeLeds(Ui& ui, uint8_t level[kTracks][12])
 {
     followFx(ui);
     memset(level, led::kOff, kTracks * 12);
+    if (fx_ < 0)
+        chainMode_ = false; // it belongs to the effect pages, and ends on leaving them
+    if (chainMode_ && ui.userPresets != nullptr)
+    {
+        // A chain that's there is lit, an empty slot dim: the same on every row, since a
+        // row is which loop it goes onto.
+        for (int t = 0; t < kTracks; t++)
+        {
+            for (int s = 4; s < 12; s++)
+                level[t][s] = ui.userPresets->chain(s - 4).used ? led::kLit : led::kDim;
+        }
+        return;
+    }
     if (fx_ >= 0 && column_[device_] == 0 && kind_ != kFxOff && !(kind_ == kFxGrain && pinMode_))
     {
         // The Effect column: the pads are presets, and a preset isn't a state to show.

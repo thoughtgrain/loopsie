@@ -139,13 +139,13 @@ print('%s ideas: %s' % ('ok  ' if ok else 'FAIL', 'kept twice, two files of two 
 heard(out + '/ideas/ideas-loop.wav')
 
 # Chains: the presets file has the chain under its name, with both effects and the Source
-# (knob 26 at 1 is Source: Input) in it.
+# (knob 26 is Source) in it.
 try:
     lines = open(out + '/chains/card/Loopsie/presets.txt').read().split('\n')
 except OSError:
     lines = []
 knobs = [l.split() for l in lines if l.startswith('k 0 0 ')]
-ok = 'c 0 0 LANE' in lines and ['k', '0', '0', '26', '1'] in knobs and len(knobs) >= 6
+ok = 'c 0 0 LANE' in lines and ['k', '0', '0', '26', '0'] in knobs and len(knobs) >= 6
 failed = failed or not ok
 print('%s chains: %s' % ('ok  ' if ok else 'FAIL', 'saved as LANE with %d knobs' % len(knobs) if ok else 'presets.txt was %s' % lines[:6]))
 

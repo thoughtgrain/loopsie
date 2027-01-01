@@ -1,6 +1,6 @@
 # Chains: a loop's two effects and its Source saved under a name, and put on another loop.
 wait 800
-# Loop 1: Gate then Chorus, and its Source to the input.
+# Loop 1: Gate then Chorus.
 press fx1
 wait 300
 press s1
@@ -35,19 +35,12 @@ turn 1
 wait 40
 turn 1
 wait 300
-press pattern
-wait 300
-press right
-wait 300
-press s5
-turn 1
-wait 300
-# Shift + the row's fifth pad with Source chosen: an empty slot takes it, and asks its name.
-hold shift
-wait 120
+# Key 7 on an effect's page is Chains: the screen lists the eight, the pads are them.
+press s7
+wait 400
+screenshot chains-0-empty.png
+# The row's fifth pad is the first chain. It's empty, so it takes loop 1 and asks its name.
 press pad4
-wait 250
-release shift
 wait 500
 press pad32
 wait 120
@@ -59,16 +52,10 @@ press pad14
 wait 300
 press pad47
 wait 600
-hold shift
-wait 700
-screenshot chains-1-legend.png
-release shift
-wait 150
-# The same slot on loop 2's row puts it there.
-hold shift
-wait 120
+screenshot chains-1-saved.png
+# The same pad on loop 2's row puts it there.
 press pad16
-wait 250
-release shift
 wait 600
+press s7
+wait 300
 screenshot chains-2-applied.png

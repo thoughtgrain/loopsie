@@ -164,6 +164,8 @@ class ChainPage final : public Page
     bool deleteUserPreset(Ui&, Button, bool down);
     int8_t userSlot_ = -1;
     int8_t chainSlot_ = -1;    // the chain last touched
+    bool chainMode_ = false;   // key 7 on an effect's page: the pads are the chains
+    bool chainKey(int count) const; // whether that key is there on the page showing
     bool namingChain_ = false; // the keyboard is up for a chain's name, not a preset's
     bool naming_ = false;
     static int fxKnobs(uint8_t kind);
