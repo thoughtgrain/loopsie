@@ -1,7 +1,7 @@
-// The repository's Markdown is written to be read on GitHub, so its links are relative to the file:
-// `global_file_browser.md`, `../core/source/mtStructs.h`, wiki-style `developer_guide`. On the site
-// those would 404. This rewrites each relative link once, at build time:
-// - a doc that has a page here goes to that page (`/docs/<name>/`, lower-cased like Starlight's slugs);
+// The guide's pages link to each other, and to files in the repository, by relative path, so a
+// link also works when the page is read on GitHub. On the site those would 404. This rewrites
+// each relative link once, at build time:
+// - another page of the guide goes to that page's address;
 // - anything else in the repo goes to the file or folder on GitHub.
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const repoRoot = path.resolve(webDir, "..");
-// Pages written by scripts/sync-docs.mjs.
+// Where generated pages went when this site was Tracker CE's. Nothing writes here now, so
+// pageFor() below never finds one; it stays because the rest of the rewrite leans on it.
 const pagesDir = path.join(webDir, "src/content/docs/docs");
 // Everything Starlight serves; what is outside pagesDir in here was written by hand.
 const handDir = path.join(webDir, "src/content/docs");
