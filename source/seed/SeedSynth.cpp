@@ -97,23 +97,30 @@ const float kLeaning[SeedSynth::kLanes] = { -0.30f, -0.10f, 0.10f, 0.30f };
 SeedSynth::Hit SeedSynth::hit(const SeedSettings& s, int lane, int step)
 {
     Hit h;
-    const int steps = s.bars * kStepsPerBar;
-    if (lane < 0 || lane >= kLanes || step < 0 || step >= steps)
+    const int perBar = stepsPerBar(s);
+    const int steps = s.bars * perBar;
+    if (lane < 0 || lane >= kLanes || step < 0 || step >= steps || (s.mute & 1 << lane) != 0)
         return h;
-    const uint32_t idea = s.idea;
-    const int inBar = step % kStepsPerBar;
+    // A voice's take is a different number for that voice alone. (An idea is at most 9999,
+    // so no take of one idea is the number of another.)
+    const uint32_t idea = (uint32_t)s.idea + (uint32_t)s.take[lane] * 10007u;
+    const int inBar = step % perBar;
+    // What kind of step this is: on the beat, halfway (or the last of a triplet, which
+    // leads into the next beat the same way), or between.
+    const int kind = s.grid != 0 ? (inBar % 3 == 0 ? 0 : (inBar % 3 == 2 ? 1 : 2))
+                                 : (inBar % 4 == 0 ? 0 : (inBar % 2 == 0 ? 1 : 2));
     // Later bars are the first one again, mostly: a loop of unrelated bars is noise, and one
     // that only repeats is a bar. About one step in five goes its own way, and the last
     // quarter-bar of the loop more often, which is where a fill goes.
     int from = inBar;
-    if (step >= kStepsPerBar)
+    if (step >= perBar)
     {
-        const bool turnaround = step >= steps - 4;
+        const bool turnaround = step >= steps - perBar / 4;
         if (chance(idea, lane, step, 1) < (turnaround ? 0.55f : 0.20f))
             from = step;
     }
     const float density = (float)s.density * 0.01f;
-    const float weight = kWeight[lane][inBar % 4 == 0 ? 0 : (inBar % 2 == 0 ? 1 : 2)];
+    const float weight = kWeight[lane][kind];
     // (Density runs from about five hits a bar, all four voices together, to about 24.)
     const float likely = weight * (0.09f + 0.8f * density);
     h.on = chance(idea, lane, from, 2) < likely;
@@ -128,7 +135,7 @@ SeedSynth::Hit SeedSynth::hit(const SeedSettings& s, int lane, int step)
     // fade out towards the ends of the dial: all the way down is drums and nothing else.
     const float lean = (float)s.lean * 0.01f;
     const float room = 2.0f * (lean < 0.5f ? lean : 1.0f - lean);
-    const float where = (float)step / (float)steps + chance(idea, 9, 0, 3);
+    const float where = (float)step / (float)steps + chance(s.idea, 9, 0, 3);
     const float drift = 0.35f * sine(where);
     const float odds = lean + room * (kLeaning[lane] + drift);
     h.tone = s.lean >= 100 || (s.lean > 0 && chance(idea, lane, from, 4) < odds);
@@ -156,7 +163,7 @@ SeedSynth::Hit SeedSynth::hit(const SeedSettings& s, int lane, int step)
     {
         h.drum = kDrums[lane][pick % 4];
     }
-    const int accent = inBar % 4 == 0 ? 60 : 0;
+    const int accent = kind == 0 ? 60 : 0;
     const int level = 120 + accent + (int)((pick >> 24) % 76);
     h.level = (uint8_t)(level > 255 ? 255 : level);
     // Now and then a hit comes as a burst within its step, more often when it's busy.
@@ -176,6 +183,7 @@ void SeedSynth::begin(const SeedSettings& settings, uint32_t barFrames)
     settings_ = settings;
     settings_.kit = (uint8_t)(settings_.kit % kSeedKitCount);
     settings_.synth = (uint8_t)(settings_.synth % kSeedSynthCount);
+    settings_.swing = settings_.swing < 50 ? 50 : (settings_.swing > 75 ? 75 : settings_.swing);
     solo_ = false;
     if (settings_.bars != 1 && settings_.bars != 2 && settings_.bars != 4)
         settings_.bars = 2;
@@ -613,8 +621,25 @@ void SeedSynth::tick()
     }
     const uint32_t ticks = (uint32_t)steps() * kTicks;
     tick_++;
+    nextTick_ = tick_ >= ticks ? total_ : tickFrame(tick_);
+}
+
+uint32_t SeedSynth::tickFrame(uint32_t tick) const
+{
+    const uint32_t ticks = (uint32_t)steps() * kTicks;
     // (Each tick from the loop's start, not from the one before: nothing to add up and drift.)
-    nextTick_ = tick_ >= ticks ? total_ : (uint32_t)((uint64_t)tick_ * total_ / ticks);
+    if (settings_.swing <= 50 || settings_.grid != 0)
+        return (uint32_t)((uint64_t)tick * total_ / ticks);
+    // Swung: sixteenths go in pairs, and the second of each pair comes late. The pair keeps
+    // its length, so the eighths stay where they were and the loop is as long as it was.
+    const uint32_t pairTicks = 2 * kTicks, pairs = ticks / pairTicks;
+    const uint32_t pair = tick / pairTicks, in = tick % pairTicks;
+    const uint32_t from = (uint32_t)((uint64_t)pair * total_ / pairs);
+    const uint32_t length = (uint32_t)((uint64_t)(pair + 1) * total_ / pairs) - from;
+    const uint32_t first = (uint32_t)((uint64_t)length * settings_.swing / 100);
+    if (in < (uint32_t)kTicks)
+        return from + (uint32_t)((uint64_t)in * first / kTicks);
+    return from + first + (uint32_t)((uint64_t)(in - kTicks) * (length - first) / kTicks);
 }
 
 void SeedSynth::render(int16_t* out, uint32_t frames)

@@ -13,7 +13,7 @@
 # import.txt imports a tracker project: the loops rendered from it have to be on the card at
 #           their bar lengths.
 # ideas.txt plays a made-up loop, then keeps it: the WAV on the card has to be exactly two bars
-#           and the loop made from it has to sound.
+#           and the loop made from it has to sound. Kept again, there have to be two files.
 # locks.txt sets step locks, a scene and a song, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
@@ -125,9 +125,9 @@ heard(out + '/samples/samples-mix.wav')
 import glob
 heard(out + '/ideas/ideas-preview.wav')
 kept = glob.glob(out + '/ideas/card/Loopsie/Generated/Idea *.wav')
-ok = len(kept) == 1 and wave.open(kept[0]).getnframes() == 176400
+ok = len(kept) == 2 and all(wave.open(k).getnframes() == 176400 for k in kept)
 failed = failed or not ok
-print('%s ideas: %s' % ('ok  ' if ok else 'FAIL', 'one file of two bars' if ok else 'expected one file of 176400 frames, got %s' % kept))
+print('%s ideas: %s' % ('ok  ' if ok else 'FAIL', 'kept twice, two files of two bars' if ok else 'expected two files of 176400 frames, got %s' % kept))
 heard(out + '/ideas/ideas-loop.wav')
 
 # The load log the tour switched on: a header, then rows that all have the header's columns,

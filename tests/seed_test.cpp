@@ -368,6 +368,100 @@ int main(int argc, char** argv)
         }
     }
 
+    printf("one voice at a time, swing and triplets\n");
+    {
+        SeedSettings base;
+        base.idea = 4127;
+        // Another take of a voice changes that voice and no other; take 0 is the idea's own.
+        for (int lane = 0; lane < SeedSynth::kLanes; lane++)
+        {
+            SeedSettings s = base;
+            s.take[lane] = 3;
+            int moved = 0;
+            for (int other = 0; other < SeedSynth::kLanes; other++)
+            {
+                for (int step = 0; step < 32; step++)
+                {
+                    const SeedSynth::Hit x = SeedSynth::hit(base, other, step),
+                                         y = SeedSynth::hit(s, other, step);
+                    const bool same =
+                      x.on == y.on && x.tone == y.tone && x.note == y.note && x.drum == y.drum;
+                    if (other == lane)
+                        moved += !same;
+                    else
+                        CHECK(same);
+                }
+            }
+            CHECK(moved > 0);
+            // Left out, it has no steps at all, and the others still have theirs.
+            SeedSettings quiet = base;
+            quiet.mute = (uint8_t)(1 << lane);
+            for (int step = 0; step < 32; step++)
+                CHECK(!SeedSynth::hit(quiet, lane, step).on);
+            CHECK(loop(quiet) != loop(base));
+        }
+        SeedSettings all = base;
+        all.mute = 15;
+        int loud = 0;
+        for (int16_t v : loop(all))
+            loud += v != 0;
+        CHECK(loud == 0);
+
+        // Swing moves the late sixteenth of each pair and nothing else: the eighths stay put
+        // and the loop is the length it was.
+        SeedSettings swung = base;
+        swung.swing = 66;
+        SeedSynth a, b;
+        a.begin(base, 88200);
+        b.begin(swung, 88200);
+        CHECK(a.totalFrames() == b.totalFrames());
+        bool evens = true, lates = true, rising = true;
+        for (uint32_t t = 0; t < 32 * 12; t++)
+        {
+            if (t % 24 == 0)
+                evens = evens && b.tickFrame(t) == a.tickFrame(t);
+            if (t % 24 == 12)
+            {
+                // 66% of the pair: 0.66 * 2 steps into it.
+                const uint32_t want = (t / 24) * 11025 + 11025 * 66 / 100;
+                const uint32_t got = b.tickFrame(t);
+                lates = lates && got + 2 >= want && got <= want + 2;
+            }
+            if (t > 0)
+                rising = rising && b.tickFrame(t) >= b.tickFrame(t - 1);
+        }
+        CHECK(evens);
+        CHECK(lates);
+        CHECK(rising);
+        CHECK(loop(swung) != loop(base));
+        // And it's the same however it's asked for, as a straight one is.
+        CHECK(loop(swung, 2, 1024) == loop(swung, 2, 333));
+        printf("  swing 66: the late sixteenth at %u of a %u-frame pair\n",
+               (unsigned)b.tickFrame(12),
+               11025u);
+
+        // Triplets: twelve steps a bar, the loop no longer or shorter, nothing past the end.
+        SeedSettings three = base;
+        three.grid = 1;
+        three.swing = 70; // ignored on this grid
+        CHECK(SeedSynth::stepsPerBar(three) == 12);
+        SeedSynth c;
+        c.begin(three, 88200);
+        CHECK(c.totalFrames() == a.totalFrames() && c.steps() == 24);
+        CHECK(c.tickFrame(12) == 88200 / 12);
+        int hits = 0;
+        for (int lane = 0; lane < SeedSynth::kLanes; lane++)
+        {
+            for (int at = 0; at < 24; at++)
+                hits += SeedSynth::hit(three, lane, at).on;
+            CHECK(!SeedSynth::hit(three, lane, 24).on);
+        }
+        CHECK(hits > 6);
+        CHECK(SeedSynth::hit(three, 0, 0).on);
+        CHECK(loop(three, 2, 1024) == loop(three, 2, 333));
+        printf("  triplets: %d hits in two bars of twelve\n", hits);
+    }
+
     printf("seed: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

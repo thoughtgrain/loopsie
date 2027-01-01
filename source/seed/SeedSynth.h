@@ -29,6 +29,13 @@ struct SeedSettings
     uint8_t bars = 2;     // 1, 2 or 4
     uint8_t kit = 0;      // what the drums are modelled on: kSeedKitNames
     uint8_t synth = 0;    // what plays the notes: kSeedSynthNames
+    // One voice at a time: which take of it this is (0 is the idea's own; another number is
+    // another part for that voice with the rest of the idea left as it was), and whether it's
+    // left out.
+    uint8_t take[4] = {};
+    uint8_t mute = 0;   // a bit a voice
+    uint8_t swing = 50; // where the off sixteenth falls in its pair: 50 straight .. 75
+    uint8_t grid = 0;   // 0 sixteenths, 1 triplets (twelve steps a bar; swing doesn't apply)
 };
 
 constexpr int kSeedSynthCount = 4;
@@ -82,7 +89,10 @@ class SeedSynth
     // `barFrames` is the bar the loop is made to: bars of it is exactly the loop's length.
     void begin(const SeedSettings& settings, uint32_t barFrames);
     uint32_t totalFrames() const { return total_; }
-    int steps() const { return settings_.bars * kStepsPerBar; }
+    static int stepsPerBar(const SeedSettings& s) { return s.grid != 0 ? 12 : kStepsPerBar; }
+    int steps() const { return settings_.bars * stepsPerBar(settings_); }
+    // Where a tick of the loop falls, in frames: even, or with the swing in it.
+    uint32_t tickFrame(uint32_t tick) const;
     // What a voice does on a step. The same answer whenever it's asked.
     Hit hit(int lane, int step) const;
     static Hit hit(const SeedSettings& settings, int lane, int step);

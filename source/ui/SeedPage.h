@@ -33,6 +33,7 @@ class SeedPage final : public Page
     void enter(Ui&) override;
     void leave(Ui&) override;
     bool key(Ui&, int index, bool down) override;
+    bool button(Ui&, Button, bool down) override;
     bool encoder(Ui&, int delta) override;
     void draw(Ui&) override;
     void labels(Ui&, char text[8][14], bool lit[8]) override;
@@ -58,6 +59,15 @@ class SeedPage final : public Page
         kIdea,
         kKeep
     };
+    // The second page of keys, Left and Right between them: the four voices one at a time,
+    // and how the steps fall. Idea and Keep are on both.
+    enum More : uint8_t
+    {
+        kVoice1,
+        kVoice4 = 3,
+        kSwing,
+        kGrid
+    };
 
     uint32_t bar(Ui&) const;
     void restart(Ui&); // the idea from its top, as it's now set
@@ -73,6 +83,7 @@ class SeedPage final : public Page
     SeedSettings settings_;
     State state_ = kPlaying;
     uint8_t dial_ = kIdea;
+    uint8_t page_ = 0;
     bool playing_ = false;
     bool held_ = false;    // a slice the preview had no room for yet
     bool pending_ = false; // a dial has moved since the idea was last started

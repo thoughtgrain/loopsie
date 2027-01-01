@@ -185,8 +185,18 @@ void SeedPage::update(Ui& ui)
             {
                 fs_->mkdir(0, "/Loopsie");
                 fs_->mkdir(0, kFolder);
+                // The number alone names the first one kept. The same idea kept again,
+                // with another kit or leaning another way, is a different loop and gets
+                // the next free name: nothing already on the card is written over.
                 snprintf(
                   path_, sizeof(path_), "%s/Idea %04u.wav", kFolder, (unsigned)settings_.idea);
+                for (int again = 2; again < 100 && fs_->exists(path_); again++)
+                    snprintf(path_,
+                             sizeof(path_),
+                             "%s/Idea %04u %d.wav",
+                             kFolder,
+                             (unsigned)settings_.idea,
+                             again);
                 auto [ok, handle] = fs_->openFile(path_, FileSystem::kWriteCreateNew);
                 if (!ok || handle == nullptr)
                 {
@@ -264,6 +274,17 @@ bool SeedPage::key(Ui& ui, int index, bool down)
         ui.say("Keeping the idea: a moment");
         return true;
     }
+    if (page_ == 1 && index < kIdea)
+    {
+        // A voice's key pressed again leaves that voice out, and again brings it back.
+        if (index <= kVoice4 && dial_ == index)
+        {
+            settings_.mute = (uint8_t)(settings_.mute ^ 1 << index);
+            changed(ui);
+        }
+        dial_ = (uint8_t)index;
+        return true;
+    }
     switch (index)
     {
         case kKit:
@@ -293,10 +314,45 @@ bool SeedPage::key(Ui& ui, int index, bool down)
     return true;
 }
 
+// Left and Right are the two pages of keys.
+bool SeedPage::button(Ui& ui, Button button, bool down)
+{
+    if (button != kBtnLeft && button != kBtnRight)
+        return false;
+    if (down && state_ == kPlaying)
+    {
+        const uint8_t to = button == kBtnRight ? 1 : 0;
+        if (to != page_)
+            dial_ = kIdea; // on both pages, so the encoder is never on a key that's gone
+        page_ = to;
+        armed_ = false;
+    }
+    (void)ui;
+    return true;
+}
+
 bool SeedPage::encoder(Ui& ui, int delta)
 {
     if (state_ != kPlaying)
         return true;
+    if (page_ == 1 && dial_ < kIdea)
+    {
+        if (dial_ <= kVoice4)
+        {
+            // Another part for this voice, the rest of the idea left alone. Take 0 is the
+            // one the idea came with, and turning back gets to it.
+            settings_.take[dial_] = (uint8_t)clampInt(settings_.take[dial_] + delta, 0, 99);
+            settings_.mute = (uint8_t)(settings_.mute & ~(1 << dial_));
+        }
+        else if (dial_ == kSwing)
+            settings_.swing = (uint8_t)clampInt(settings_.swing + delta, 50, 75);
+        else if (dial_ == kGrid)
+            settings_.grid = delta > 0 ? 1 : 0;
+        else
+            return false;
+        changed(ui);
+        return true;
+    }
     switch (dial_)
     {
         case kLean: settings_.lean = (uint8_t)clampInt(settings_.lean + delta, 0, 100); break;
@@ -354,6 +410,15 @@ void SeedPage::draw(Ui& ui)
     snprintf(text, sizeof(text), "Idea %u", (unsigned)settings_.idea);
     g.colour(colour::kWhite);
     g.text(kFontBold17, 24, 42, text);
+    // Two pages of keys, marked the way an effect's two pages are.
+    const int dots = 24 + g.textWidth(kFontBold17, text) + 12;
+    for (int dot = 0; dot < 2; dot++)
+    {
+        g.colour(page_ == dot ? colour::kWhite : colour::kMid);
+        g.rect(dots + dot * 9, 50, 5, 5);
+    }
+    g.colour(colour::kLabel);
+    g.text(kFontRegular12, dots + 26, 46, page_ == 0 ? "Right: voices, swing" : "Left: the idea");
     const uint32_t bar = barFrames_ != 0 ? barFrames_ : this->bar(ui);
     snprintf(text,
              sizeof(text),
@@ -366,14 +431,19 @@ void SeedPage::draw(Ui& ui)
 
     // The idea, drawn from the same question the sound is made from: what each voice does
     // on each step. Notes above, by pitch; the four drums below, a row each.
-    const int steps = settings_.bars * SeedSynth::kStepsPerBar;
+    const int steps = settings_.bars * SeedSynth::stepsPerBar(settings_);
+    const int beats = settings_.bars * 4;
+    // The late sixteenth of a swung pair is drawn late, by as much as it sounds.
+    const bool swung = settings_.swing > 50 && settings_.grid == 0;
+    // With a voice's key under the encoder, that voice is the one drawn bright.
+    const int solo = page_ == 1 && dial_ <= kVoice4 ? (int)dial_ : -1;
     g.colour(colour::kPanel);
     g.rect(kPicLeft, kNotesTop, kPicWidth, kNotesHeight);
     g.rect(kPicLeft, kDrumsTop, kPicWidth, kDrumRow * 4);
     g.colour(colour::kDim);
-    for (int beat = 0; beat <= steps / 4; beat++)
+    for (int beat = 0; beat <= beats; beat++)
     {
-        const int x = kPicLeft + beat * kPicWidth / (steps / 4);
+        const int x = kPicLeft + beat * kPicWidth / beats;
         if (beat % 4 == 0)
             g.rect(x, kNotesTop, 1, kDrumsTop + kDrumRow * 4 - kNotesTop);
         else
@@ -389,7 +459,9 @@ void SeedPage::draw(Ui& ui)
                kSeedDrumNames[settings_.kit % kSeedKitCount][3 - row]);
     for (int step = 0; step < steps; step++)
     {
-        const int x = kPicLeft + step * kPicWidth / steps, cell = kPicWidth / steps;
+        const int cell = kPicWidth / steps;
+        const int x = kPicLeft + step * kPicWidth / steps +
+                      (swung && step % 2 == 1 ? cell * 2 * (settings_.swing - 50) / 100 : 0);
         for (int lane = 0; lane < SeedSynth::kLanes; lane++)
         {
             const SeedSynth::Hit h = SeedSynth::hit(settings_, lane, step);
@@ -403,13 +475,15 @@ void SeedPage::draw(Ui& ui)
             {
                 y = kNotesTop + kNotesHeight - 6 - (int)h.note * (kNotesHeight - 8) / kTopNote;
                 tall = 5;
-                g.colour(h.level > 180 ? colour::kWhite : colour::kText);
+                g.colour(solo >= 0 && lane != solo
+                           ? colour::kMid
+                           : (h.level > 180 ? colour::kWhite : colour::kText));
             }
             else
             {
                 y = kDrumsTop + (3 - (int)h.drum) * kDrumRow + 3;
                 tall = kDrumRow - 6;
-                g.colour(colour::kAmber);
+                g.colour(solo >= 0 && lane != solo ? colour::kMid : colour::kAmber);
             }
             for (int r = 0; r < h.repeats; r++)
                 g.rect(x + 1 + r * each, y, wide, tall);
@@ -444,16 +518,16 @@ void SeedPage::draw(Ui& ui)
         const bool full = ui.engine->track(ui.track).length.load() != 0;
         snprintf(text,
                  sizeof(text),
-                 "Keep puts it in loop %d%s",
-                 ui.track + 1,
-                 full ? ", in place of what's there" : "");
+                 full ? "Keep replaces what's in loop %d" : "Keep puts it in loop %d",
+                 ui.track + 1);
         g.colour(full ? colour::kAmber : colour::kLabel);
         g.text(kFontRegular14, kPicLeft, below, text);
         g.colour(colour::kLabel);
         g.text(kFontRegular14,
                kPicLeft + kPicWidth,
                below,
-               "Idea: another. Turn it: the one next door",
+               page_ == 0 ? "Idea: another. Turn it: the one next door"
+                          : "Voice: turn for another take. Again: leave it out",
                kRight);
     }
     else
@@ -473,12 +547,22 @@ void SeedPage::draw(Ui& ui)
 
 void SeedPage::labels(Ui& ui, char text[8][14], bool lit[8])
 {
-    copyLabel(text[kLean], "Lean");
-    copyLabel(text[kDensity], "Density");
-    copyLabel(text[kKit], onSynth_ ? "Synth" : "Kit");
-    copyLabel(text[kScale], root_ ? "Root" : "Scale");
-    copyLabel(text[kBars], "Length");
-    copyLabel(text[kInto], "Into");
+    if (page_ == 1)
+    {
+        for (int v = 0; v <= kVoice4; v++)
+            snprintf(text[v], 14, "Voice %d", v + 1);
+        copyLabel(text[kSwing], "Swing");
+        copyLabel(text[kGrid], "Grid");
+    }
+    else
+    {
+        copyLabel(text[kLean], "Lean");
+        copyLabel(text[kDensity], "Density");
+        copyLabel(text[kKit], onSynth_ ? "Synth" : "Kit");
+        copyLabel(text[kScale], root_ ? "Root" : "Scale");
+        copyLabel(text[kBars], "Length");
+        copyLabel(text[kInto], "Into");
+    }
     copyLabel(text[kIdea], "Idea");
     copyLabel(text[kKeep], armed_ && ui.nowMs - armedMs_ < 2500 ? "Sure?" : "Keep");
     if (dial_ < kKeep)
@@ -487,6 +571,28 @@ void SeedPage::labels(Ui& ui, char text[8][14], bool lit[8])
 
 bool SeedPage::values(Ui& ui, char value[8][14])
 {
+    snprintf(value[kIdea], 14, "%u", (unsigned)settings_.idea);
+    copyLabel(value[kKeep], state_ == kPlaying ? "" : "...");
+    if (page_ == 1)
+    {
+        for (int v = 0; v <= kVoice4; v++)
+        {
+            if ((settings_.mute & 1 << v) != 0)
+                copyLabel(value[v], "Left out");
+            else if (settings_.take[v] == 0)
+                copyLabel(value[v], "Its own");
+            else
+                snprintf(value[v], 14, "Take %d", settings_.take[v]);
+        }
+        if (settings_.grid != 0)
+            copyLabel(value[kSwing], "-");
+        else if (settings_.swing <= 50)
+            copyLabel(value[kSwing], "Straight");
+        else
+            snprintf(value[kSwing], 14, "%d%%", settings_.swing);
+        copyLabel(value[kGrid], settings_.grid != 0 ? "Triplets" : "16ths");
+        return true;
+    }
     if (settings_.lean == 0)
         copyLabel(value[kLean], "Drums");
     else if (settings_.lean == 100)
@@ -504,8 +610,6 @@ bool SeedPage::values(Ui& ui, char value[8][14])
              kScaleShort[settings_.scale % kSeedScaleCount]);
     snprintf(value[kBars], 14, "%d bar%s", settings_.bars, settings_.bars == 1 ? "" : "s");
     snprintf(value[kInto], 14, "Loop %d", (ui.track & 3) + 1);
-    snprintf(value[kIdea], 14, "%u", (unsigned)settings_.idea);
-    copyLabel(value[kKeep], state_ == kPlaying ? "" : "...");
     return true;
 }
 

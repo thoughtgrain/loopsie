@@ -19,3 +19,16 @@ press s8
 wait 4000
 screenshot ideas-4-kept.png
 record 2000 ideas-loop.wav
+# The second page of keys, and the same idea kept again: a second file beside the first,
+# not the first written over.
+press sampleload
+wait 300
+press sampleload
+wait 600
+press right
+wait 300
+screenshot ideas-5-voices.png
+press s8
+wait 300
+press s8
+wait 4000

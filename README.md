@@ -828,9 +828,19 @@ A looper with nothing in it is the hardest moment to start from, so there's a wa
 | Length | 1, 2 or 4 bars. Short on purpose: it's a place to start, and a loop can be built on |
 | Into | Which loop Keep fills |
 | Idea | Press: another number. Turn: the number next door |
-| Keep | To `/Loopsie/Generated/Idea NNNN.wav`, then into the loop. Asks first if the loop has something in it |
+| Keep | To `/Loopsie/Generated/Idea NNNN.wav`, then into the loop. Asks first if the loop has something in it. The same idea kept again is `Idea NNNN 2.wav`, and so on: a file is never written over |
 
-**An idea is a number and seven dials, and nothing else.** There is no table of notes. What each of the four voices does on each sixteenth is worked out from the settings whenever it's asked for, by the picture and the sound alike (`SeedSynth::hit`), so the same settings are the same loop every time, bit for bit, however it's rendered. That's what makes it safe to move on: the idea two turns back is two turns back. It's also why an idea costs none of the Tracker's own memory beyond the four voices' state.
+Right is a second page of keys (two dots by the idea's number, as on an effect with two pages), Left the first again:
+
+| Key | What it does |
+| :--- | :--- |
+| Voice 1 to 4 | Turn: another take of that voice, 0 to 99, the other three left alone. Take 0 is the idea's own. Pressed again: left out, and back. The voice under the encoder is drawn bright and the rest dim |
+| Swing | 50 (straight) to 75: where the second sixteenth of a pair falls in it. The pair keeps its length, so eighths don't move and the loop is as long as it was |
+| Grid | 16ths, or Triplets: twelve steps a bar. Swing doesn't apply |
+
+A take is a different number for one voice only (the idea's number plus 10007 times the take, which no other idea can be), so it needs no storage either.
+
+**An idea is a number and its dials, and nothing else.** There is no table of notes. What each of the four voices does on each sixteenth is worked out from the settings whenever it's asked for, by the picture and the sound alike (`SeedSynth::hit`), so the same settings are the same loop every time, bit for bit, however it's rendered. That's what makes it safe to move on: the idea two turns back is two turns back. It's also why an idea costs none of the Tracker's own memory beyond the four voices' state.
 
 **What it sounds like.** Four voices on a grid of sixteenths. The first is the anchor and favours the beat, the second fills in between, the other two wander. A step is a drum (one of the kit's four) or a note (a sine with a little FM, mostly plucked, the odd one left to ring) from the scale, two in five of them the root or fifth. Later bars are the first again with about one step in five changed, more in the last quarter-bar, which is where a fill goes. Now and then a hit comes as a burst of two to four inside its step. I can't hear it from here: what's checked is that it's sound, at a sensible level, not clipping, in the scale, and that the dials do what they say. Whether the ideas are any good is for ears and a Tracker.
 
