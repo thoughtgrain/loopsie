@@ -112,6 +112,10 @@ class App
     // loops into it for as long as the longest of them. `bounceFrom_` is what the loop's
     // Rec from was, plus one, to put back when the take has closed; 0 when none is going.
     void bounce(int track);
+    // The same for one loop: Shift + Rec on a loop that's playing records it alone, effects
+    // and all, into the first empty loop, and stops it. What the load guard points at.
+    void print(int track);
+    uint8_t printOf_[kTracks] = {}; // the loop a take is a print of, + 1
     void follow(int track);
     void watchLoad();
     uint32_t saidLoadMs_ = 0;

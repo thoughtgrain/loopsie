@@ -97,7 +97,7 @@ The pad grid is the four tracks: **a row is a track, on every page.**
 | Two pads of a row, held | A span between two places, where one pad is a place: the part of the loop to play, both loop points, a run of steps, the two ends of a modulator's swing, a pair of scenes, a run of scenes |
 | Screen keys | What the label above them says, for the selected track |
 | Encoder | The value in focus (on Loops: the track's level, or tempo after tapping) |
-| Shift + a row's first pad, on the Loops page | On an empty loop: bounce the other loops into it, as long as the longest of them, then stop them. Again, on the bounce: clear the loops it stopped |
+| Shift + a row's first pad, on the Loops page | On an empty loop: bounce the other loops into it, as long as the longest of them, then stop them. On a loop that's playing: print that loop alone, with its effects, into the first empty loop, then stop it. Again, on the bounce or the print: clear what it stopped |
 | Pattern (held) + two pads of a row | That loop steps through the patterns between them, one each time it comes round |
 | Pattern (held) + a pad | That row's loop goes to pattern 1 to 8 on the next bar line; the pad of the pattern it's on goes back to the one before. A tap is still the Loops page |
 | Shift (held) | The pad legend: the whole grid drawn on screen, a word on each pad for what it does on this page, and in amber what it does with Shift |
@@ -566,7 +566,7 @@ Everything comes back when blocks are under 65%, in the opposite order and slowl
 
 - **A load meter in the top bar**, the short bar left of the tempo. It's the measured share of a block the audio is taking: grey with room, amber from 65 %, red from 85 %, which are the guard's own two lines.
 - **Choosing an effect while it's amber says what it adds**: "Phaser is a heavy one. Load 71%". It isn't refused. The figures here are estimates until a Tracker's load log fits them, and what an effect costs moves with its knobs, so a rule that said no would be wrong in both directions.
-- **When the guard starts taking things away, the top bar gives the way out**: "Load high: Shift + Rec on an empty loop bounces these", or with no empty loop, to take an effect off the loop marked **!**. That mark, in red after a loop's effect names on the Loops page, is on the loop carrying the most. It's said when it starts and at most every twenty seconds after.
+- **When the guard starts taking things away, the top bar gives the way out**: "Load high: Shift + Rec on the loop marked ! prints it", or with no empty loop, to take an effect off the loop marked **!**. That mark, in red after a loop's effect names on the Loops page, is on the loop carrying the most. It's said when it starts and at most every twenty seconds after.
 - **A bounce stops what it took down** (below), so it really does lower the load: four loops with heavy chains become one loop at about a tenth of a block.
 
 The simulator's blocks take no time, so none of this could be seen there. `LOOPSIE_LOAD=90 host/build/looper-sim ...` pretends each block takes 90 % of one; it's compiled into the simulator only.
@@ -628,6 +628,10 @@ The copy lands on exactly the frames it's a copy of. The engine writes a resampl
 **The same press again clears them.** Shift + Rec on the loop that has the bounce clears the loops it stopped, the ones still stopped, and gives their memory back. That one can't be undone, which is why it's a second press and why a loop I've started again is left alone.
 
 Recording a bounce by hand (Rec from set to Loops, and Rec) stops and clears nothing, as before.
+
+**One loop instead of all of them: the same press on a loop that's playing.** That's a print. The loop is recorded alone into the first empty loop (not an effect lane), for its own length rounded up to the bar, and stopped when the take closes; Shift + Rec on the print then clears it. It's what the load guard points at, because it answers the question the guard is asking: the loop marked **!** is the one costing the most, and its print costs nothing. A bounce would have taken everything else down with it.
+
+What a print has in it is that loop as it reaches the mix: after both its effects, its own delay, its Level and Pan. What it doesn't have is anyone else, or the shared Space and Mod, which belong to the mix and are still there for the print to be sent to. Inside the engine it's a bounce with one difference: where a bounce records the output less the recording loop's own part, a print records one loop's part and nothing else (`kPrint`, and a host test that a print of a loop matches a bounce of it alone while another loop plays beside it).
 
 ## Names
 

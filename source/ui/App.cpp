@@ -432,7 +432,7 @@ void App::watchLoad()
     {
         if (saidLoadMs_ == 0 || ui_.nowMs - saidLoadMs_ > 20000)
         {
-            ui_.say(room ? "Load high: Shift + Rec on an empty loop bounces these"
+            ui_.say(room ? "Load high: Shift + Rec on the loop marked ! prints it"
                          : "Load high: take an effect off the loop marked !");
             saidLoadMs_ = ui_.nowMs | 1;
         }
@@ -846,7 +846,7 @@ void App::bounce(int track)
         ui_.say(text);
     }
     else if (engine_.track(track).state.load() != TrackState::kEmpty)
-        ui_.say("Bounce needs an empty loop: Shift + its Rec pad");
+        print(track);
     else if (longest == 0 || bar == 0 || !all.running.load())
         ui_.say("Nothing is playing to bounce");
     else if (all.freeFrames.load() < longest)
@@ -866,6 +866,48 @@ void App::bounce(int track)
                  bars == 1 ? "" : "s");
         ui_.say(text);
     }
+}
+
+// One loop, as it sounds, into an empty one. It's what to do with a loop whose effects are
+// costing more than the Tracker has: the print plays back for nothing, and the loop it came
+// from stops, which takes its effects off the processor.
+void App::print(int track)
+{
+    const EngineView& all = engine_.view();
+    const TrackView& from = engine_.track(track);
+    const TrackState state = from.state.load();
+    const uint32_t bar = all.barFrames.load(), length = from.length.load();
+    int into = -1;
+    for (int t = 0; t < ui_.trackCount() && into < 0; t++)
+    {
+        if (engine_.track(t).state.load() == TrackState::kEmpty && ui_.params[t][kTapeLive] == 0)
+            into = t;
+    }
+    char text[64];
+    if (state != TrackState::kPlaying && state != TrackState::kOverdubbing)
+        snprintf(text, sizeof(text), "Loop %d isn't playing: nothing to print", track + 1);
+    else if (into < 0)
+        snprintf(text, sizeof(text), "A print needs an empty loop to go into");
+    else if (length == 0 || bar == 0 || !all.running.load())
+        snprintf(text, sizeof(text), "Nothing is playing to print");
+    else if (all.freeFrames.load() < length)
+        snprintf(text, sizeof(text), "Not enough loop memory for that print");
+    else
+    {
+        const int bars = (int)((length + bar - 1) / bar);
+        bounceFrom_[into] = (uint8_t)(ui_.params[into][kRecordFrom] + 1);
+        printOf_[into] = (uint8_t)(track + 1);
+        ui_.setParam(into, kRecordFrom, kFromLoops);
+        engine_.post(Engine::kPrint, (uint8_t)into, bars, track);
+        snprintf(text,
+                 sizeof(text),
+                 "Printing loop %d into loop %d, %d bar%s",
+                 track + 1,
+                 into + 1,
+                 bars,
+                 bars == 1 ? "" : "s");
+    }
+    ui_.say(text);
 }
 
 // An empty lane as an effect lane: it plays one loop through its own two effects, level, pan
@@ -1041,10 +1083,12 @@ void App::updateLeds()
             // once in the bounce. The loops it took down are stopped, which is also what
             // gets their effects off the processor. Play starts any of them again.
             bounced_[t] = 0;
+            const int only = (int)printOf_[t] - 1; // a print took one loop down, not all
+            printOf_[t] = 0;
             for (int other = 0; other < ui_.trackCount(); other++)
             {
                 const TrackState theirs = engine_.track(other).state.load();
-                if (other != t &&
+                if (other != t && (only < 0 || other == only) &&
                     (theirs == TrackState::kPlaying || theirs == TrackState::kOverdubbing))
                 {
                     if (theirs == TrackState::kOverdubbing)
@@ -1056,10 +1100,17 @@ void App::updateLeds()
             if (bounced_[t] != 0)
             {
                 char text[60];
-                snprintf(text,
-                         sizeof(text),
-                         "Loop %d has the others, now stopped. Again clears them",
-                         t + 1);
+                if (only >= 0)
+                    snprintf(text,
+                             sizeof(text),
+                             "Loop %d is printed to %d and stopped. Again clears it",
+                             only + 1,
+                             t + 1);
+                else
+                    snprintf(text,
+                             sizeof(text),
+                             "Loop %d has the others, now stopped. Again clears them",
+                             t + 1);
                 ui_.say(text);
             }
         }
@@ -1285,7 +1336,7 @@ void App::drawPadLegend()
             // (Under a row's first pad: what Shift makes of it. Mute on a page that has the
             // left four for itself, a bounce where it's Rec on an empty loop.)
             const bool empty = engine_.track(row).state.load() == TrackState::kEmpty;
-            const char* first = patternHeld_ ? "" : (own ? "Mute" : (empty ? "Bounce" : ""));
+            const char* first = patternHeld_ ? "" : (own ? "Mute" : (empty ? "Bounce" : "Print"));
             const char* second = !patternHeld_ && !own && empty ? "Follow" : "";
             const char* more =
               c < 4 ? (c == 0 ? first : (c == 1 ? second : "")) : (has[1] ? names[1][c - 4] : "");

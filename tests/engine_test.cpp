@@ -1723,6 +1723,44 @@ void testChanceChainsAndBounce()
     rig.press(Engine::kBounce, 1, 1);
     rig.run(4);
     CHECK(rig.state(1) == TrackState::kPlaying);
+
+    // A print: loop 3 records loop 1 alone, though loop 2 is playing the same thing beside
+    // it. So it has what loop 2's bounce had (loop 1 by itself), where a bounce taken now
+    // has both and is twice the size.
+    const auto energy = [&rig](int track)
+    {
+        const std::vector<int16_t> copy = rig.tape(track);
+        double sum = 0.0;
+        for (size_t i = 0; i < copy.size(); i += 2)
+            sum += (double)copy[i] * copy[i];
+        return sum;
+    };
+    rig.press(Engine::kPrint, 2, bars, 0);
+    rig.run(2);
+    CHECK(rig.state(2) == TrackState::kRecording);
+    rig.run(pass + 40);
+    CHECK(rig.state(2) == TrackState::kPlaying);
+    CHECK(e.track(2).length.load() == (uint32_t)bars * bar);
+    const double one = energy(1), printed = energy(2);
+    printf("  a print of loop 1: %.0f%% of what a bounce of it alone had\n", 100.0 * printed / one);
+    CHECK(printed > one * 0.8 && printed < one * 1.25);
+    rig.press(Engine::kSetParam, 3, kRecordFrom, kFromLoops);
+    rig.press(Engine::kBounce, 3, bars);
+    rig.run(pass + 44);
+    CHECK(rig.state(3) == TrackState::kPlaying);
+    CHECK(energy(3) > one * 3.0);
+    // The take over, the loop records what its Rec from says again: an overdub from the
+    // input here, which is silent, leaves it as it was.
+    const double before = energy(2);
+    rig.press(Engine::kRecord, 2);
+    rig.run(pass + 8);
+    rig.press(Engine::kRecord, 2);
+    rig.run(8);
+    CHECK(energy(2) > before * 0.95 && energy(2) < before * 1.05);
+    // A print of itself, or into a loop that has audio, does nothing.
+    rig.press(Engine::kPrint, 2, 1, 0);
+    rig.run(4);
+    CHECK(rig.state(2) == TrackState::kPlaying);
 }
 
 void testDelayAndEffectLanes()

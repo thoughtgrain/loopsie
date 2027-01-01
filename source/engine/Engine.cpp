@@ -729,17 +729,24 @@ void Engine::handle(const Message& m)
                     patternNext_[m.track] = (uint8_t)(m.a == pattern_[m.track] ? 0xFF : m.a);
             }
             break;
+        case kPrint:
         case kBounce:
             // The whole of a bounce in one go: the take starts now, in step with the loops it
             // is recording, and closes itself after the bars asked for.
-            if (t.state == TrackState::kEmpty && running_ && barFrames_ != 0 && m.a > 0)
+            if (t.state == TrackState::kEmpty && running_ && barFrames_ != 0 && m.a > 0 &&
+                (m.command == kBounce || (m.b >= 0 && m.b < kTracks && m.b != m.track)))
             {
                 record(m.track);
                 uint32_t bars = (uint32_t)m.a;
                 while (bars > 1 && bars * barFrames_ > kMaxFrames - kChunkFrames)
                     bars--;
                 if (t.state == TrackState::kRecording)
+                {
                     t.target = bars * barFrames_;
+                    // A print is the one loop, with its effects, level and pan, and without
+                    // the rest of the mix or the shared Space and Mod.
+                    printFrom_[m.track] = m.command == kPrint ? (uint8_t)(m.b + 1) : 0;
+                }
             }
             break;
         case kSetPattern:
@@ -2753,11 +2760,17 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
     for (int index = 0; index < kTracks; index++)
     {
         const TrackState state = tracks_[index].state;
+        // (A print lasts as long as its take: once that's closed, or cleared, the loop
+        // records what its Rec from says again.)
+        if (state != TrackState::kRecording)
+            printFrom_[index] = 0;
         if (state == TrackState::kEmpty || state == TrackState::kCountIn ||
             state == TrackState::kLoading)
             continue;
         resample[index] =
           params_[index][kRecordFrom].load(std::memory_order_relaxed) % kRecordFromCount;
+        if (printFrom_[index] != 0)
+            resample[index] = kFromLoops;
         resampling = resampling || resample[index] != kFromInput;
     }
     bool mixed[kTracks] = {};
@@ -3621,7 +3634,13 @@ void Engine::render(const int16_t* input, int16_t* left, int16_t* right)
                 continue;
             float fromL[kBlock], fromR[kBlock];
             const bool both = resample[index] == kFromBoth;
-            for (int i = 0; i < kBlock; i++)
+            const int only = (int)printFrom_[index] - 1;
+            for (int i = 0; i < kBlock && only >= 0; i++)
+            {
+                fromL[i] = mixed[only] ? ownL_[only][i] : 0.0f;
+                fromR[i] = mixed[only] ? ownR_[only][i] : 0.0f;
+            }
+            for (int i = 0; i < kBlock && only < 0; i++)
             {
                 fromL[i] =
                   outL[i] - (mixed[index] ? ownL_[index][i] : 0.0f) + (both ? inL[i] : 0.0f);

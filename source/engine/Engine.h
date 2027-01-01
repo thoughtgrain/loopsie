@@ -157,6 +157,7 @@ class Engine
         kSceneBlend, // a = scene A | scene B << 4, b = 0..100: by hand between two scenes, now
         kSetChain,   // track, a = first pattern, b = last: one a pass of the loop, round and round
         kBounce,     // track, a = bars: an empty loop records that many bars from now and closes
+        kPrint,      // track, a = bars, b = a loop: a bounce of that one loop alone, as it sounds
     };
 
     // How many of the four tracks are in use (the Loops setting). The ones beyond it take no
@@ -524,6 +525,8 @@ class Engine
     // What each track put into the mix this block, kept while a track is recording the
     // others so it can leave itself out.
     float ownL_[kTracks][kBlock], ownR_[kTracks][kBlock];
+    // A take that records one loop and nothing else (kPrint): that loop + 1, while it lasts.
+    uint8_t printFrom_[kTracks] = {};
     // What each loop put out after its effects, for the tracks that play other loops.
     float feedOutL_[kTracks][kBlock] = {}, feedOutR_[kTracks][kBlock] = {};
     float monitorGain_ = -1.0f; // below 0: not set yet, so the first block doesn't fade
