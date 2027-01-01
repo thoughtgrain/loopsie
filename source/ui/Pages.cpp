@@ -1023,6 +1023,50 @@ void ChainPage::userPreset(Ui& ui, int track, int slot)
     ui.askName("Preset name", preset.name, UserPreset::kName);
 }
 
+// The Chains menu: the built-in chains by what they're for, and yours first. A built-in
+// chain is two effects, each at one of its own eight presets, so it costs a few bytes of
+// flash and nothing else. It leaves the loop's Source alone: that's the loop's business
+// unless it's a chain of yours, saved from a loop set up as a lane.
+struct BuiltChain
+{
+    const char* name;
+    uint8_t one, onePreset, two, twoPreset;
+};
+constexpr int kChainGroups = 6, kChainsAGroup = 4;
+constexpr const char* kChainGroupNames[kChainGroups] = { "Yours",  "Space",  "Dirt",
+                                                         "Motion", "Rhythm", "Tone" };
+constexpr BuiltChain kBuiltChains[kChainGroups - 1][kChainsAGroup] = {
+    // Space
+    { { "Dub echo", kFxFilter, 2, kFxDelay, 5 },
+      { "Wash", kFxChorus, 2, kFxDelay, 6 },
+      { "Shimmer", kFxGrain, 3, kFxDelay, 3 },
+      { "Cloud", kFxGrain, 2, kFxFilter, 1 } },
+    // Dirt
+    { { "Tape", kFxColor, 5, kFxVinyl, 1 },
+      { "Crushed", kFxLofi, 1, kFxFilter, 1 },
+      { "Fuzz", kFxFold, 2, kFxBand, 6 },
+      { "Radio", kFxBand, 7, kFxColor, 6 } },
+    // Motion
+    { { "Swirl", kFxPhaser, 2, kFxAutoPan, 1 },
+      { "Pulse", kFxTrem, 1, kFxDelay, 2 },
+      { "Ping", kFxAutoPan, 4, kFxDelay, 4 },
+      { "Wobble", kFxRingMod, 1, kFxChorus, 1 } },
+    // Rhythm
+    { { "Pump", kFxGate, 6, kFxColor, 3 },
+      { "Chop", kFxTrem, 6, kFxFilter, 7 },
+      { "Stutter", kFxStutter, 2, kFxDelay, 2 },
+      { "Stop", kFxTapeStop, 4, kFxLofi, 2 } },
+    // Tone
+    { { "Sub", kFxOctave, 2, kFxFilter, 3 },
+      { "Bells", kFxRing, 4, kFxDelay, 3 },
+      { "Comb", kFxComb, 2, kFxChorus, 2 },
+      { "Wide", kFxWidth, 3, kFxChorus, 1 } },
+};
+int chainsIn(int group)
+{
+    return group == 0 ? UserPresets::kSlots : kChainsAGroup;
+}
+
 // Key 7 is Chains on an effect's page, wherever the page's own knobs leave it free. (Grain's
 // second page doesn't: its Play grains key is there.)
 bool ChainPage::chainKey(int count) const
@@ -1030,8 +1074,44 @@ bool ChainPage::chainKey(int count) const
     return fx_ >= 0 && count <= 6 && !(kind_ == kFxGrain && second_);
 }
 
-// A chain is the loop's two effects, all their knobs and its Source, under one name. With
-// Chains lit, a pad that has one puts it on that row's loop; an empty one takes the loop.
+// What the menu's cursor is on, onto a loop: one of yours (or, from an empty slot of yours,
+// the other way: the loop into the slot), or a built-in one.
+void ChainPage::loadChain(Ui& ui, int track, int group, int item)
+{
+    if (group == 0)
+    {
+        chainPreset(ui, track, item);
+        return;
+    }
+    const BuiltChain& chain = kBuiltChains[(group - 1) % (kChainGroups - 1)][item % kChainsAGroup];
+    // The second slot emptied first, as for a chain of yours.
+    ui.setParam(track, kFx2Type, kFxOff);
+    ui.setParam(track, kFx1Type, chain.one);
+    ui.setParam(track, kFx2Type, chain.two);
+    for (int p = 0; p < kParamCount; p++)
+    {
+        if (fxOwns(chain.one, p) || fxOwns(chain.two, p))
+            ui.setParam(track, (Param)p, kParams[p].def);
+    }
+    const uint8_t kinds[2] = { chain.one, chain.two };
+    const uint8_t presets[2] = { chain.onePreset, chain.twoPreset };
+    for (int n = 0; n < 2; n++)
+    {
+        for (const auto& one : kFxPresetTable[kinds[n]][presets[n] % kFxPresets].set)
+        {
+            if (one.param == kEnd)
+                break;
+            if (fxOwns(kinds[n], one.param))
+                ui.setParam(track, (Param)one.param, one.value);
+        }
+    }
+    char text[48];
+    snprintf(text, sizeof(text), "Chain %s on loop %d", chain.name, track + 1);
+    ui.say(text);
+}
+
+// A chain of yours is the loop's two effects, all their knobs and its Source, under one
+// name. A slot that has one puts it on the loop; an empty one takes the loop.
 void ChainPage::chainPreset(Ui& ui, int track, int slot)
 {
     if (ui.userPresets == nullptr)
@@ -1095,13 +1175,13 @@ void ChainPage::chainPreset(Ui& ui, int track, int slot)
 // Shift + Delete with the Effect column chosen: the user preset last touched is emptied.
 bool ChainPage::deleteUserPreset(Ui& ui, Button button, bool down)
 {
-    // (And with Chains lit, the chain last touched.)
-    if (button == kBtnDelete && ui.shift && chainMode_ && fx_ >= 0 && chainSlot_ >= 0 &&
-        ui.userPresets != nullptr && ui.userPresets->chain(chainSlot_).used)
+    // (And in the Chains menu, the chain of yours under the cursor.)
+    if (button == kBtnDelete && ui.shift && chainMode_ && fx_ >= 0 && chainGroup_ == 0 &&
+        ui.userPresets != nullptr && ui.userPresets->chain(chainItem_).used)
     {
         if (!down)
             return true;
-        ChainPreset& chain = ui.userPresets->chain(chainSlot_);
+        ChainPreset& chain = ui.userPresets->chain(chainItem_);
         char text[48];
         snprintf(text, sizeof(text), "Chain %s deleted", chain.name);
         chain.used = 0;
@@ -1212,6 +1292,15 @@ bool ChainPage::key(Ui& ui, int index, bool down)
     }
     Param list[8];
     const int count = columns(list);
+    if (chainMode_ && fx_ >= 0 && index < 6)
+    {
+        // The menu has the keys while it's up: the first puts what's under the cursor on
+        // the selected loop (or, on an empty slot of yours, saves the loop there).
+        if (index != 0 || ui.track >= ui.trackCount())
+            return false;
+        loadChain(ui, ui.track, chainGroup_, chainItem_);
+        return true;
+    }
     if (index < count)
     {
         column_[device_] = (uint8_t)index;
@@ -1304,6 +1393,17 @@ bool ChainPage::button(Ui& ui, Button button, bool down)
 {
     if (deleteUserPreset(ui, button, down))
         return true;
+    if (chainMode_ && fx_ >= 0 && (button == kBtnLeft || button == kBtnRight))
+    {
+        // In the menu Left and Right are the groups.
+        if (down)
+        {
+            chainGroup_ = (uint8_t)((chainGroup_ + (button == kBtnRight ? 1 : kChainGroups - 1)) %
+                                    kChainGroups);
+            chainItem_ = 0;
+        }
+        return true;
+    }
     if (button != kBtnLeft && button != kBtnRight)
         return false;
     if (!down)
@@ -1325,6 +1425,24 @@ bool ChainPage::button(Ui& ui, Button button, bool down)
 bool ChainPage::encoder(Ui& ui, int delta)
 {
     followFx(ui);
+    if (chainMode_ && fx_ >= 0)
+    {
+        // Through the whole menu, a chain at a time, from one group into the next.
+        int at = 0;
+        for (int g = 0; g < chainGroup_; g++)
+            at += chainsIn(g);
+        at += chainItem_ + (delta > 0 ? 1 : -1);
+        int total = 0;
+        for (int g = 0; g < kChainGroups; g++)
+            total += chainsIn(g);
+        at = at < 0 ? 0 : (at >= total ? total - 1 : at);
+        int g = 0;
+        while (at >= chainsIn(g))
+            at -= chainsIn(g++);
+        chainGroup_ = (uint8_t)g;
+        chainItem_ = (uint8_t)at;
+        return true;
+    }
     Param list[8];
     const int count = columns(list);
     if (held_ >= 0 && held_ < count && device_ != kDevMotion)
@@ -1482,10 +1600,11 @@ bool ChainPage::place(Ui& ui, int track, int at, bool down)
     }
     if (chainMode_ && fx_ >= 0)
     {
-        // With Chains lit the pads are your chains: see chainPreset().
-        if (step < 0)
+        // In the menu the pads are the group on show, on that row's loop.
+        if (step < 0 || step >= chainsIn(chainGroup_))
             return false;
-        chainPreset(ui, track, step);
+        chainItem_ = (uint8_t)step;
+        loadChain(ui, track, chainGroup_, step);
         return true;
     }
     if (id == kFx1Type || id == kFx2Type)
@@ -1912,36 +2031,103 @@ void ChainPage::draw(Ui& ui)
     }
     if (chainMode_ && fx_ >= 0 && ui.userPresets != nullptr)
     {
-        // The eight chains, over the knobs they'd replace, laid out as the pads are: one to
-        // eight, left to right.
+        // The menu, over the knobs a chain would replace: the groups, the chains of the
+        // group on show, and what the one under the cursor is made of.
+        constexpr int kRow = 27, kGroupsLeft = 4, kItemsLeft = 112, kAboutLeft = 300;
         g.colour(colour::kBlack);
         g.rect(0, top, 700, height);
-        g.colour(colour::kText);
-        g.text(kFontLight17, 12, top + 6, "Chains");
-        g.colour(colour::kLabel);
-        g.text(
-          kFontRegular14, 12, top + 34, "Both effects, their knobs and the Source, under one name");
-        for (int n = 0; n < UserPresets::kSlots; n++)
+        for (int n = 0; n < kChainGroups; n++)
         {
-            const ChainPreset& chain = ui.userPresets->chain(n);
-            const int x = 12 + n * 86;
-            g.colour(chain.used ? colour::kWhite : colour::kMid);
-            g.outline(x, top + 70, 80, 56);
-            char number[4];
-            snprintf(number, sizeof(number), "%d", n + 1);
+            const int y = top + 6 + n * kRow;
+            g.colour(n == chainGroup_ ? colour::kWhite : colour::kText);
+            g.text(kFontLight17, kGroupsLeft + 8, y + 2, kChainGroupNames[n]);
+            if (n == chainGroup_)
+                g.outline(kGroupsLeft, y, 92, kRow - 2);
+        }
+        const int count = chainsIn(chainGroup_);
+        const ChainPreset* mine = chainGroup_ == 0 ? &ui.userPresets->chain(chainItem_) : nullptr;
+        for (int n = 0; n < count; n++)
+        {
+            const int y = top + 6 + n * kRow;
+            const bool used = chainGroup_ != 0 || ui.userPresets->chain(n).used;
+            char line[20];
+            snprintf(line,
+                     sizeof(line),
+                     "%d  %s",
+                     n + 1,
+                     chainGroup_ == 0 ? (used ? ui.userPresets->chain(n).name : "Empty")
+                                      : kBuiltChains[chainGroup_ - 1][n].name);
+            g.colour(n == chainItem_ ? colour::kWhite : (used ? colour::kText : colour::kLabel));
+            g.text(kFontLight17, kItemsLeft + 8, y + 2, line);
+            if (n == chainItem_)
+            {
+                g.colour(colour::kFrame);
+                g.outline(kItemsLeft, y, 170, kRow - 2);
+            }
+        }
+        // What it's made of.
+        uint8_t one = kFxOff, two = kFxOff;
+        const char* first = "";
+        const char* second = "";
+        int source = -1;
+        if (mine == nullptr)
+        {
+            const BuiltChain& chain = kBuiltChains[chainGroup_ - 1][chainItem_ % kChainsAGroup];
+            one = chain.one;
+            two = chain.two;
+            first = kFxPresetTable[one][chain.onePreset % kFxPresets].name;
+            second = kFxPresetTable[two][chain.twoPreset % kFxPresets].name;
+        }
+        else if (mine->used)
+        {
+            for (int k = 0; k < mine->count; k++)
+            {
+                if (mine->param[k] == kFx1Type)
+                    one = mine->value[k] % kFxKindCount;
+                if (mine->param[k] == kFx2Type)
+                    two = mine->value[k] % kFxKindCount;
+                if (mine->param[k] == kTapeLive)
+                    source = mine->value[k];
+            }
+        }
+        char line[64];
+        if (mine != nullptr && !mine->used)
+        {
             g.colour(colour::kLabel);
-            g.text(kFontRegular12, x + 6, top + 75, number);
-            g.colour(chain.used ? colour::kWhite : colour::kLabel);
-            g.text(kFontRegular14, x + 6, top + 98, chain.used ? chain.name : "Empty");
+            g.text(kFontRegular14, kAboutLeft, top + 12, "An empty place for one of your own.");
+            snprintf(line, sizeof(line), "Save here keeps loop %d's two effects,", ui.track + 1);
+            g.text(kFontRegular14, kAboutLeft, top + 34, line);
+            g.text(
+              kFontRegular14, kAboutLeft, top + 56, "their knobs and its Source under a name.");
+        }
+        else
+        {
+            g.colour(colour::kWhite);
+            snprintf(line, sizeof(line), "1  %s  %s", kFxNames[one], first);
+            g.text(kFontLight17, kAboutLeft, top + 8, line);
+            snprintf(line, sizeof(line), "2  %s  %s", kFxNames[two], second);
+            g.text(kFontLight17, kAboutLeft, top + 8 + kRow, line);
+            if (source >= 0)
+            {
+                char value[14];
+                formatParam(kTapeLive, (uint8_t)source, value, sizeof(value));
+                snprintf(line, sizeof(line), "Source  %s", value);
+                g.colour(colour::kText);
+                g.text(kFontLight17, kAboutLeft, top + 8 + 2 * kRow, line);
+            }
+            g.colour(colour::kLabel);
+            snprintf(line,
+                     sizeof(line),
+                     "Load puts it on loop %d, in place of its effects.",
+                     ui.track + 1);
+            g.text(kFontRegular14, kAboutLeft, top + 100, line);
         }
         g.colour(colour::kLabel);
-        g.text(kFontRegular14,
-               12,
-               top + 146,
-               "The eight pads on the right of each row are these eight.");
-        g.text(kFontRegular14, 12, top + 168, "A named one: put it on that row's loop.");
-        g.text(kFontRegular14, 12, top + 190, "An empty one: save that row's loop there.");
-        g.text(kFontRegular14, 12, top + 212, "Shift + Delete: empty the one last touched.");
+        g.text(
+          kFontRegular14, kAboutLeft, top + 144, "Left and Right: the groups. Encoder: the chain.");
+        g.text(kFontRegular14, kAboutLeft, top + 166, "Pads: this group, on that row's loop.");
+        if (chainGroup_ == 0)
+            g.text(kFontRegular14, kAboutLeft, top + 188, "Shift + Delete empties one of yours.");
     }
 }
 
@@ -2811,6 +2997,14 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
         copyLabel(text[6], "Chains");
         lit[6] = chainMode_;
     }
+    if (chainMode_ && fx_ >= 0)
+    {
+        for (int c = 0; c < 6; c++)
+            text[c][0] = 0;
+        const bool empty =
+          chainGroup_ == 0 && ui.userPresets != nullptr && !ui.userPresets->chain(chainItem_).used;
+        copyLabel(text[0], empty ? "Save here" : "Load");
+    }
     if (fx_ >= 0 && kind_ == kFxGrain && second_)
     {
         // Grain's second page is full of knobs since Soften, so its key takes the last place
@@ -2828,6 +3022,13 @@ void ChainPage::labels(Ui& ui, char text[8][14], bool lit[8])
 bool ChainPage::values(Ui& ui, char text[8][14])
 {
     followFx(ui);
+    if (chainMode_ && fx_ >= 0)
+    {
+        // The menu's keys are commands, not knobs: nothing under them.
+        for (int c = 0; c < 8; c++)
+            text[c][0] = 0;
+        return true;
+    }
     Param list[8];
     const int count = columns(list);
     for (int c = 0; c < count && ui.track < ui.trackCount(); c++)
@@ -2866,11 +3067,19 @@ bool ChainPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][
     {
         if (shifted)
             return false;
-        snprintf(what, 48, "Your chains: both effects and the source");
+        snprintf(what, 48, "Chains: %s, on that row's loop", kChainGroupNames[chainGroup_]);
         for (int n = 0; n < 8; n++)
         {
-            const ChainPreset& chain = ui.userPresets->chain(n);
-            snprintf(names[n], 12, "%s", chain.used ? chain.name : "Save");
+            if (chainGroup_ == 0)
+            {
+                const ChainPreset& chain = ui.userPresets->chain(n);
+                snprintf(names[n], 12, "%s", chain.used ? chain.name : "Save");
+            }
+            else
+                snprintf(names[n],
+                         12,
+                         "%s",
+                         n < kChainsAGroup ? kBuiltChains[chainGroup_ - 1][n].name : "");
         }
         return true;
     }
@@ -2979,7 +3188,12 @@ void ChainPage::placeLeds(Ui& ui, uint8_t level[kTracks][12])
         for (int t = 0; t < kTracks; t++)
         {
             for (int s = 4; s < 12; s++)
-                level[t][s] = ui.userPresets->chain(s - 4).used ? led::kLit : led::kDim;
+            {
+                if (chainGroup_ != 0)
+                    level[t][s] = s - 4 < kChainsAGroup ? led::kLit : led::kOff;
+                else
+                    level[t][s] = ui.userPresets->chain(s - 4).used ? led::kLit : led::kDim;
+            }
         }
         return;
     }

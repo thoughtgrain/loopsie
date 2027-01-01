@@ -35,12 +35,12 @@ turn 1
 wait 40
 turn 1
 wait 300
-# Key 7 on an effect's page is Chains: the screen lists the eight, the pads are them.
+# Key 7 on an effect's page is Chains: a menu of them in groups, yours first.
 press s7
 wait 400
-screenshot chains-0-empty.png
-# The row's fifth pad is the first chain. It's empty, so it takes loop 1 and asks its name.
-press pad4
+screenshot chains-0-menu.png
+# Key 1 on an empty place of yours saves loop 1 there, and asks its name.
+press s1
 wait 500
 press pad32
 wait 120
@@ -53,9 +53,17 @@ wait 300
 press pad47
 wait 600
 screenshot chains-1-saved.png
-# The same pad on loop 2's row puts it there.
+# The same place, from the pads of loop 2's row: it goes onto loop 2.
 press pad16
 wait 600
-press s7
+# Right is the next group, the built-in ones; its third, from loop 3's row.
+press right
+wait 200
+turn 1
+wait 40
+turn 1
 wait 300
-screenshot chains-2-applied.png
+screenshot chains-2-built.png
+press pad30
+wait 500
+screenshot chains-3-applied.png

@@ -8,7 +8,7 @@ Loopsie is a four-loop looper firmware for the **original Polyend Tracker** only
 - **Swing and triplets in Generate.** Swing moves the late sixteenth of each pair, from straight to 75%. Grid switches between sixteenths and triplets.
 - **Keep never writes over a file.** The same idea kept again, with another kit or another take, is saved beside the first as `Idea NNNN 2.wav`.
 - **Print.** Shift + the first pad of a loop that's playing records that loop alone, with its effects, into the first empty loop, and stops it. It's the quick answer when the load meter goes red: the loop marked **!** is the heavy one, and its print costs nothing. The same press on the print clears the original.
-- **Chains.** A loop's two effects, all their knobs and its Source under one name, eight of them, for every project. On FX 1 or FX 2 press key 7, Chains: the screen lists the eight and the pads on the right of each row are them. An empty one takes that row's loop as it is, a named one puts that chain on it.
+- **Chains.** Both effect slots in one go. On FX 1 or FX 2 press key 7, Chains, for a menu of twenty built-in chains in five groups (Space, Dirt, Motion, Rhythm, Tone) and eight places for your own. Left and Right pick the group, the encoder the chain, key 1 loads it; or press a pad on a loop's row for that chain of the group straight onto that loop. One of your own keeps a loop's two effects, their knobs and its Source under a name, for every project.
 
 ## Install
 

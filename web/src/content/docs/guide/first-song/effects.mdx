@@ -57,21 +57,31 @@ Your presets are kept in `/Loopsie/presets.txt`, so they're there in every proje
 
 ### Chains: both effects at once
 
-A preset is one effect. A **chain** is the loop's whole setup: what's in both slots, every knob of those two effects, and the loop's **Source** (which is what makes an empty loop an effect lane). It's for the setups that take a minute to build, like a lane that follows loop 1 through a gate and a chorus, so they take one press the next time.
+A preset is one effect. A **chain** is both slots at once: two effects that go together, each already set. There are twenty built in, sorted by what they're for, and eight places for your own.
 
-Chains are on the effect pages, where the effects are. On **FX 1** or **FX 2**, press key 7, **Chains**. The screen lists the eight, and while the key is lit the eight pads on the right of each row are those eight, left to right.
+On **FX 1** or **FX 2**, press key 7, **Chains**, and the menu comes up over the knobs.
 
-![The Chains list on the FX 1 page: the first is named LANE, the other seven are empty, with what the pads do written underneath.](../../../../assets/looper/184-chains-legend.png)
+![The Chains menu on the Space group: Dub echo, Wash, Shimmer and Cloud, with Shimmer chosen and shown as Grain Shimmer into Delay Dotted.](../../../../assets/looper/185-chain-applied.png)
 
-- **An empty one** takes that row's loop as it is now and asks for a name.
-- **A named one** goes onto that row's loop. Each row is a loop, so the same chain goes onto any of the four.
-- **Shift + Delete** empties the one you last touched.
+| Group | Chains |
+| :--- | :--- |
+| **Yours** | Eight places of your own |
+| **Space** | Dub echo, Wash, Shimmer, Cloud |
+| **Dirt** | Tape, Crushed, Fuzz, Radio |
+| **Motion** | Swirl, Pulse, Ping, Wobble |
+| **Rhythm** | Pump, Chop, Stutter, Stop |
+| **Tone** | Sub, Bells, Comb, Wide |
 
-Press **Chains** again and the pads are the page's own again.
+- **Left** and **Right** move between the groups, and the **encoder** moves through the chains, on from one group into the next. The right of the screen says what the chosen chain is made of.
+- **Key 1, Load**, puts it on the selected loop.
+- **The pads** are the quick way: while the menu is up, the pads on the right of each row are the chains of the group on show, and a row is a loop. So the third pad of loop 2's row puts the group's third chain on loop 2, with no scrolling.
+- Press **Chains** again and the page is the effect's own again, with whatever the chain set ready to be turned.
 
-![Loop 2's FX 1 page after the chain: Gate in slot 1, Chorus in slot 2.](../../../../assets/looper/185-chain-applied.png)
+**Your own.** In **Yours**, an empty place reads **Save here** on key 1: it keeps the selected loop's two effects, every knob of both, and its **Source** (which is what makes an empty loop an effect lane), and asks for a name. So a lane that takes a minute to set up, say loop 1 through a gate and a chorus, is one press the next time. **Shift + Delete** empties the one under the cursor.
 
-A chain replaces both effects on the loop it goes onto. It doesn't carry the loop's level, pan, sends, modulators or step locks: those belong to the loop, not to the effects. Chains are kept in the same `presets.txt`, so they're in every project too.
+![The Yours group with the first place saved as LANE: Gate, Chorus, Source Loop.](../../../../assets/looper/184-chains-legend.png)
+
+A chain replaces both effects on the loop it goes onto. It doesn't touch the loop's level, pan, sends, modulators or step locks: those belong to the loop, not to the effects. A built-in chain leaves the Source alone too. Yours are kept on the card in `/Loopsie/presets.txt`, so they're in every project.
 
 ## The second slot
 
