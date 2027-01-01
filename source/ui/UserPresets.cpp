@@ -48,7 +48,34 @@ void UserPresets::load()
             char* at = line + 1;
             const long kind = strtol(at, &at, 10);
             const long slot = strtol(at, &at, 10);
-            if (kind <= kFxOff || kind >= kFxKindCount || slot < 0 || slot >= kSlots)
+            if (slot < 0 || slot >= kSlots)
+                continue;
+            if (line[0] == 'c' || line[0] == 'k')
+            {
+                ChainPreset& chain = chain_[slot];
+                if (line[0] == 'c')
+                {
+                    while (*at == ' ')
+                        at++;
+                    snprintf(chain.name, sizeof(chain.name), "%s", at);
+                    chain.used = 1;
+                    chain.count = 0;
+                }
+                else if (chain.used && chain.count < ChainPreset::kKnobs)
+                {
+                    const long param = strtol(at, &at, 10);
+                    const long value = strtol(at, &at, 10);
+                    if (param >= 0 && param < kParamCount && value >= 0 &&
+                        value <= kParams[param].max)
+                    {
+                        chain.param[chain.count] = (uint8_t)param;
+                        chain.value[chain.count] = (uint8_t)value;
+                        chain.count++;
+                    }
+                }
+                continue;
+            }
+            if (kind <= kFxOff || kind >= kFxKindCount)
                 continue;
             UserPreset& preset = slot_[kind][slot];
             if (line[0] == 'u')
@@ -106,6 +133,21 @@ bool UserPresets::save()
                               slot,
                               preset.param[k],
                               preset.value[k]);
+            good = fs_->writeFile(gText, (size_t)n, file) == n;
+        }
+    }
+    // A chain can be 33 lines, so it goes a line at a time through the same buffer.
+    for (int slot = 0; slot < kSlots && good; slot++)
+    {
+        const ChainPreset& chain = chain_[slot];
+        if (!chain.used)
+            continue;
+        int n = snprintf(gText, sizeof(gText), "c 0 %d %s\n", slot, chain.name);
+        good = fs_->writeFile(gText, (size_t)n, file) == n;
+        for (int k = 0; k < chain.count && good; k++)
+        {
+            n = snprintf(
+              gText, sizeof(gText), "k 0 %d %d %d\n", slot, chain.param[k], chain.value[k]);
             good = fs_->writeFile(gText, (size_t)n, file) == n;
         }
     }

@@ -14,6 +14,8 @@
 #           their bar lengths.
 # ideas.txt plays a made-up loop, then keeps it: the WAV on the card has to be exactly two bars
 #           and the loop made from it has to sound. Kept again, there have to be two files.
+# chains.txt saves a loop's two effects and Source as a chain and puts it on another loop: the
+#           presets file has to hold it.
 # locks.txt sets step locks, a scene and a song, saves, clears, loads and saves again: the settings
 #           file has to hold them, and come out the same the second time.
 set -euo pipefail
@@ -46,6 +48,12 @@ mkdir -p "$out/ideas"
 "$sim" --card "$out/ideas.img" --headless --script "$here/ideas.txt" --out "$out/ideas"
 mkdir -p "$out/ideas/card"
 "$sim" --extract-card "$out/ideas.img" --to "$out/ideas/card" >/dev/null
+
+"$sim" --make-card "$out/chains.img" --from "$out/card" --size 64 >/dev/null
+mkdir -p "$out/chains"
+"$sim" --card "$out/chains.img" --headless --script "$here/chains.txt" --out "$out/chains"
+mkdir -p "$out/chains/card"
+"$sim" --extract-card "$out/chains.img" --to "$out/chains/card" >/dev/null
 
 python3 "$here/make_samples.py" "$out/samples-card/Samples"
 "$sim" --make-card "$out/samples.img" --from "$out/samples-card" --size 64 >/dev/null
@@ -129,6 +137,17 @@ ok = len(kept) == 2 and all(wave.open(k).getnframes() == 176400 for k in kept)
 failed = failed or not ok
 print('%s ideas: %s' % ('ok  ' if ok else 'FAIL', 'kept twice, two files of two bars' if ok else 'expected two files of 176400 frames, got %s' % kept))
 heard(out + '/ideas/ideas-loop.wav')
+
+# Chains: the presets file has the chain under its name, with both effects and the Source
+# (knob 26 at 1 is Source: Input) in it.
+try:
+    lines = open(out + '/chains/card/Loopsie/presets.txt').read().split('\n')
+except OSError:
+    lines = []
+knobs = [l.split() for l in lines if l.startswith('k 0 0 ')]
+ok = 'c 0 0 LANE' in lines and ['k', '0', '0', '26', '1'] in knobs and len(knobs) >= 6
+failed = failed or not ok
+print('%s chains: %s' % ('ok  ' if ok else 'FAIL', 'saved as LANE with %d knobs' % len(knobs) if ok else 'presets.txt was %s' % lines[:6]))
 
 # The load log the tour switched on: a header, then rows that all have the header's columns,
 # one of them after the mark, and loops showing as playing.

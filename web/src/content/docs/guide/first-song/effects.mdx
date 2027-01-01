@@ -55,6 +55,22 @@ A pad picks a preset. **Shift + pad** saves what you've dialled in as your own, 
 
 Your presets are kept in `/Loopsie/presets.txt`, so they're there in every project.
 
+### Chains: both effects at once
+
+A preset is one effect. A **chain** is the loop's whole setup: what's in both slots, every knob of those two effects, and the loop's **Source** (which is what makes an empty loop an effect lane). It's for the setups that take a minute to build, like a lane that follows loop 1 through a gate and a chorus, so they take one press the next time.
+
+Chains live on the **Tape** page (press **Right** from the Loops page). Press key 5, **Source**, then hold **Shift**: the eight pads on the right of each row are your chains.
+
+![The pad legend on the Tape page with Source chosen: the first chain is named LANE, the other seven read Save.](../../../../assets/looper/184-chains-legend.png)
+
+- **Shift + a pad that reads Save** takes that row's loop as it is now and asks for a name.
+- **Shift + a named pad** puts that chain on the row's loop. Each row is a loop, so the same chain goes onto any of the four.
+- **Shift + Delete**, with Source still chosen, empties the chain you last touched.
+
+![Loop 2 after the chain: Gate in FX 1, Chorus in FX 2, and Source set to Input.](../../../../assets/looper/185-chain-applied.png)
+
+A chain replaces both effects on the loop it goes onto. It doesn't carry the loop's level, pan, sends, modulators or step locks: those belong to the loop, not to the effects. Chains are kept in the same `presets.txt`, so they're in every project too.
+
 ## The second slot
 
 **FX2** on the break is Grain: it takes small pieces of the loop and plays them back as a cloud. Its picture is the loop's real waveform, with a mark for every grain sounding, placed where in the loop that grain was cut from.

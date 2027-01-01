@@ -1023,9 +1023,85 @@ void ChainPage::userPreset(Ui& ui, int track, int slot)
     ui.askName("Preset name", preset.name, UserPreset::kName);
 }
 
+// A chain is the loop's two effects, all their knobs and its Source, under one name: Shift +
+// a pad with Source chosen. A used slot goes onto that row's loop; an empty one takes it.
+void ChainPage::chainPreset(Ui& ui, int track, int slot)
+{
+    if (ui.userPresets == nullptr)
+        return;
+    ChainPreset& chain = ui.userPresets->chain(slot);
+    chainSlot_ = (int8_t)slot;
+    const auto owned = [](uint8_t one, uint8_t two, int p)
+    {
+        return p == kFx1Type || p == kFx2Type || p == kTapeLive ||
+               (one != kFxOff && fxOwns(one, p)) || (two != kFxOff && fxOwns(two, p));
+    };
+    if (chain.used)
+    {
+        uint8_t one = kFxOff, two = kFxOff;
+        for (int k = 0; k < chain.count; k++)
+        {
+            if (chain.param[k] == kFx1Type)
+                one = chain.value[k] % kFxKindCount;
+            if (chain.param[k] == kFx2Type)
+                two = chain.value[k] % kFxKindCount;
+        }
+        // The second slot emptied first: a loop has one of each effect, and for a moment
+        // the first would otherwise be what the second still was.
+        ui.setParam(track, kFx2Type, kFxOff);
+        ui.setParam(track, kFx1Type, one);
+        ui.setParam(track, kFx2Type, two == one ? (uint8_t)kFxOff : two);
+        for (int p = 0; p < kParamCount; p++)
+        {
+            if (p != kFx1Type && p != kFx2Type && p != kTapeLive && owned(one, two, p))
+                ui.setParam(track, (Param)p, kParams[p].def);
+        }
+        for (int k = 0; k < chain.count; k++)
+        {
+            const int p = chain.param[k];
+            if (p != kFx1Type && p != kFx2Type && owned(one, two, p))
+                ui.setParam(track, (Param)p, chain.value[k]);
+        }
+        char text[48];
+        snprintf(text, sizeof(text), "Chain %s on loop %d", chain.name, track + 1);
+        ui.say(text);
+        return;
+    }
+    const uint8_t one = ui.params[track][kFx1Type] % kFxKindCount;
+    const uint8_t two = ui.params[track][kFx2Type] % kFxKindCount;
+    chain.count = 0;
+    for (int p = 0; p < kParamCount && chain.count < ChainPreset::kKnobs; p++)
+    {
+        if (!owned(one, two, p))
+            continue;
+        chain.param[chain.count] = (uint8_t)p;
+        chain.value[chain.count] = ui.params[track][p];
+        chain.count++;
+    }
+    chain.used = 1;
+    chain.name[0] = 0;
+    naming_ = true;
+    namingChain_ = true;
+    ui.askName("Chain name", chain.name, ChainPreset::kName);
+}
+
 // Shift + Delete with the Effect column chosen: the user preset last touched is emptied.
 bool ChainPage::deleteUserPreset(Ui& ui, Button button, bool down)
 {
+    // (And with Source chosen, the chain last touched.)
+    if (button == kBtnDelete && ui.shift && selected() == kTapeLive && chainSlot_ >= 0 &&
+        ui.userPresets != nullptr && ui.userPresets->chain(chainSlot_).used)
+    {
+        if (!down)
+            return true;
+        ChainPreset& chain = ui.userPresets->chain(chainSlot_);
+        char text[48];
+        snprintf(text, sizeof(text), "Chain %s deleted", chain.name);
+        chain.used = 0;
+        chain.name[0] = 0;
+        ui.say(ui.userPresets->save() ? text : "Couldn't write to the card");
+        return true;
+    }
     if (button != kBtnDelete || !ui.shift || fx_ < 0 || column_[device_] != 0 || kind_ == kFxOff ||
         userSlot_ < 0 || ui.userPresets == nullptr)
         return false;
@@ -1390,6 +1466,14 @@ bool ChainPage::place(Ui& ui, int track, int at, bool down)
         slot_ = (uint8_t)at;
         return true;
     }
+    if (id == kTapeLive && ui.shift)
+    {
+        // With Source chosen, Shift makes the pads your chains: see chainPreset().
+        if (step < 0)
+            return false;
+        chainPreset(ui, track, step);
+        return true;
+    }
     if (id == kFx1Type || id == kFx2Type)
     {
         if (step < 0)
@@ -1484,15 +1568,27 @@ void ChainPage::draw(Ui& ui)
     {
         // Back from the keyboard. OK or Cancel, the preset is kept (Cancel leaves it "User n").
         naming_ = false;
-        if (ui.userPresets != nullptr && userSlot_ >= 0 && kind_ != kFxOff)
+        const bool wasChain = namingChain_;
+        if (namingChain_)
+        {
+            namingChain_ = false;
+            if (ui.userPresets != nullptr && chainSlot_ >= 0)
+            {
+                ChainPreset& chain = ui.userPresets->chain(chainSlot_);
+                if (chain.used && chain.name[0] == 0)
+                    snprintf(chain.name, sizeof(chain.name), "Chain %d", (chainSlot_ & 7) + 1);
+            }
+        }
+        else if (ui.userPresets != nullptr && userSlot_ >= 0 && kind_ != kFxOff)
         {
             UserPreset& preset = ui.userPresets->at(kind_, userSlot_);
             if (preset.used && preset.name[0] == 0)
                 snprintf(preset.name, sizeof(preset.name), "User %d", (userSlot_ & 7) + 1);
         }
         if (ui.userPresets != nullptr)
-            ui.say(ui.userPresets->save() ? "Preset saved to the card"
-                                          : "Couldn't write to the card");
+            ui.say(ui.userPresets->save()
+                     ? (wasChain ? "Chain saved to the card" : "Preset saved to the card")
+                     : "Couldn't write to the card");
     }
     Gfx& g = *ui.gfx;
     followFx(ui);
@@ -2714,6 +2810,16 @@ bool ChainPage::padHelp(Ui& ui, int, bool shifted, char what[48], char names[8][
 {
     followFx(ui);
     const Param id = selected();
+    if (shifted && id == kTapeLive && ui.userPresets != nullptr)
+    {
+        snprintf(what, 48, "Your chains: both effects and the source");
+        for (int n = 0; n < 8; n++)
+        {
+            const ChainPreset& chain = ui.userPresets->chain(n);
+            snprintf(names[n], 12, "%s", chain.used ? chain.name : "Save");
+        }
+        return true;
+    }
     if (shifted)
     {
         if ((id != kFx1Type && id != kFx2Type) || kind_ == kFxOff || ui.userPresets == nullptr)

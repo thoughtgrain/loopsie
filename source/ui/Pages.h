@@ -160,8 +160,11 @@ class ChainPage final : public Page
     // Your own presets: Shift + a pad loads one, or saves the loop's settings into an empty
     // slot and asks for its name. Shift + Delete empties the one last touched.
     void userPreset(Ui&, int track, int slot);
+    void chainPreset(Ui&, int track, int slot);
     bool deleteUserPreset(Ui&, Button, bool down);
     int8_t userSlot_ = -1;
+    int8_t chainSlot_ = -1;    // the chain last touched
+    bool namingChain_ = false; // the keyboard is up for a chain's name, not a preset's
     bool naming_ = false;
     static int fxKnobs(uint8_t kind);
     void drawMotion(Ui&, int top, int height);

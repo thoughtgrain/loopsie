@@ -365,6 +365,8 @@ I took the names off the page. They were a strip along the foot of every FX page
 
 Built-in presets are small tables in flash (`source/ui/FxPresets.h`). Yours are in `/Loopsie/presets.txt` on the card, a line a preset (`u effect slot name`) and a line a knob (`v effect slot knob value`), so they can be copied between cards or edited over USB. The file is read once at start and rewritten whole when a preset changes, always from the main loop.
 
+**Chains.** A preset is one effect's knobs. A chain is the loop's two slots, every knob both effects own, and its Source, under one name: eight of them, on Shift + the pads of the Tape page with Source chosen (a named pad goes onto that row's loop, an empty one takes it, Shift + Delete empties the last one touched). Source is in it because a lane's setup is mostly that: which loop it follows and what it runs it through. Level, pan, sends, modulators and step locks aren't: they're the loop's, and a chain put on a loop that's playing shouldn't move it in the mix. They're in the same file as `c 0 slot name` and `k 0 slot knob value`; the 0 is where a preset line has its effect, and a build from before chains skips an effect 0 line, so the file still reads there. Putting one on a loop empties the second slot first, since a loop has one of each effect and the first would otherwise for a moment be what the second still was.
+
 ### Templates: all four loops at once
 
 File → **Templates** is a list of whole set-ups. The page shows each loop's path before you commit: what it plays, FX 1, FX 2, and its sends. **Use** applies it.
